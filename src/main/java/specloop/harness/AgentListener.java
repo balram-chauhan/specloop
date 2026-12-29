@@ -1,14 +1,18 @@
 package specloop.harness;
 
-import specloop.model.Reply;
-import specloop.model.ToolCall;
-import specloop.model.ToolResult;
-
-/** Watches an agent work. The loop reports what happens and does not care who is listening. */
+/** Hears about every step of the loop, so that it can be shown or saved. */
 public interface AgentListener {
 
-    /** @param spent dollars used by the whole run so far */
-    void onReply(int call, Reply reply, double spent);
+    /** @param spent the cost of the whole run so far, in dollars */
+    void onReply(int call, long tokensRead, long tokensCached, long tokensWritten, double spent, String text);
 
-    void onToolResult(ToolCall call, ToolResult result);
+    void onToolResult(String tool, String input, String result, boolean failed);
+
+    AgentListener SILENT = new AgentListener() {
+        @Override
+        public void onReply(int call, long read, long cached, long written, double spent, String text) {}
+
+        @Override
+        public void onToolResult(String tool, String input, String result, boolean failed) {}
+    };
 }

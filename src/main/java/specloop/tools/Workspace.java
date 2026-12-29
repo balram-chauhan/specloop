@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
@@ -13,7 +14,7 @@ import java.util.Locale;
 import java.util.Set;
 
 /**
- * The one folder an agent may look at. Every tool gets its paths from here, so the rules about what
+ * The one folder an agent may work in. Every tool gets its paths from here, so the rules about what
  * is off limits are written once.
  *
  * <p>The rules matter even for reading: whatever a tool returns is sent to the model's provider.
@@ -34,7 +35,7 @@ public final class Workspace {
     }
 
     /** Turns a path from the model into a real one, or refuses it. */
-    public Path resolve(String path) throws ToolException {
+    public Path resolve(String path) {
         Path real;
         try {
             // toRealPath follows "..", and links that lead somewhere else, before we check.
@@ -42,6 +43,42 @@ public final class Workspace {
         } catch (IOException | InvalidPathException e) {
             throw new ToolException("There is no file or folder called " + path + ".");
         }
+        return check(real, path);
+    }
+
+    /** Like {@link #resolve}, for a file that may not exist yet. */
+    public Path resolveForWriting(String path) {
+        Path wanted;
+        try {
+            wanted = root.resolve(path).normalize();
+        } catch (InvalidPathException e) {
+            throw new ToolException(path + " is not a valid path.");
+        }
+        check(wanted, path);
+        if (Files.exists(wanted, LinkOption.NOFOLLOW_LINKS)) {
+            Path real = resolve(path);
+            if (!Files.isRegularFile(real)) {
+                throw new ToolException(path + " is not a file.");
+            }
+            return real;
+        }
+        // The file is new, but a folder above it could be a link that leads outside.
+        Path parent = wanted.getParent();
+        while (!Files.exists(parent, LinkOption.NOFOLLOW_LINKS)) {
+            parent = parent.getParent();
+        }
+        try {
+            Path realParent = parent.toRealPath();
+            if (!Files.isDirectory(realParent)) {
+                throw new ToolException(display(parent) + " is a file, not a folder.");
+            }
+            return check(realParent.resolve(parent.relativize(wanted)), path);
+        } catch (IOException e) {
+            throw new ToolException(path + " cannot be written.");
+        }
+    }
+
+    private Path check(Path real, String path) {
         if (!real.startsWith(root)) {
             throw new ToolException(path + " is outside the project folder, which is not allowed.");
         }
@@ -54,7 +91,7 @@ public final class Workspace {
     }
 
     /** Every readable file under a folder, in a stable order. */
-    public List<Path> filesUnder(Path folder) throws ToolException {
+    public List<Path> filesUnder(Path folder) {
         var files = new ArrayList<Path>();
         try {
             Files.walkFileTree(folder, new SimpleFileVisitor<>() {

@@ -1,5 +1,9 @@
 # Stage 1: the agent loop
 
+> This describes the code as it was at the end of stage 1, with a loop written by hand. You can still
+> [read it on GitHub](https://github.com/balram-chauhan/specloop/tree/stage-1), or run
+> `git checkout stage-1`. Stage 2 moved the loop into Spring AI.
+
 Read the code in this order. It takes about 20 minutes, and `Agent.java` is the part that matters
 most.
 

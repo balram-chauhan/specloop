@@ -1,0 +1,1 @@
+The rule for free shipping has changed: from now on only orders above 75.00 are sent free of charge. An order of exactly 75.00 pays for shipping. Everything else stays the same.

@@ -1,0 +1,1 @@
+Add a static method `longestWord(String text)` to TextStats. It returns the longest word in the text. If several words are equally long, it returns the first of them. For a blank text it returns an empty string.

@@ -14,7 +14,7 @@ final class TextFiles {
 
     private TextFiles() {}
 
-    static List<String> lines(Path file, String shownAs) throws ToolException {
+    static List<String> lines(Path file, String shownAs) {
         try {
             if (Files.size(file) > MAX_BYTES) {
                 throw new ToolException(shownAs + " is too large to read.");

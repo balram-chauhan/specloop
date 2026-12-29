@@ -5,134 +5,139 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static specloop.model.ScriptedModel.answer;
 import static specloop.model.ScriptedModel.callTool;
+import static specloop.model.ScriptedModel.callTools;
+import static specloop.model.ScriptedModel.lastResult;
+import static specloop.model.ScriptedModel.reply;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.Map;
 import java.util.function.Function;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.messages.Message;
+import org.springframework.ai.chat.messages.ToolResponseMessage;
+import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.tool.annotation.Tool;
+import org.springframework.ai.tool.annotation.ToolParam;
 import specloop.harness.Agent;
 import specloop.harness.AgentListener;
 import specloop.harness.AgentStoppedException;
 import specloop.harness.Limits;
-import specloop.model.Message;
-import specloop.model.Reply;
 import specloop.model.ScriptedModel;
-import specloop.model.ToolCall;
-import specloop.model.ToolResult;
-import specloop.model.ToolSpec;
-import specloop.model.Usage;
-import specloop.tools.Tool;
+import specloop.tools.PlainText;
 import specloop.tools.ToolException;
-import specloop.tools.ToolInput;
 
-/** The loop, driven by a scripted model so that every path can be checked for free. */
+/** Our rules around Spring AI's loop, driven by a scripted model so that every path is free. */
 class AgentTest {
 
-    /** Says hello, unless asked to greet nobody. */
-    static final Tool GREET = new Tool() {
-        @Override
-        public ToolSpec spec() {
-            return new ToolSpec("greet", "Greets.", List.of());
+    static final Limits PLENTY = new Limits(10, 100);
+    static final String ADA = "{\"name\":\"Ada\"}";
+
+    int greetings;
+
+    class Greeter {
+        @Tool(name = "greet", description = "Greets.", resultConverter = PlainText.class)
+        public String greet(@ToolParam String name, @ToolParam(required = false) Integer times) {
+            if (name == null) throw new ToolException("'name' is required.");
+            greetings++;
+            return "hello\n\"" + name + "\"";
         }
-
-        @Override
-        public String run(ToolInput input) throws ToolException {
-            return "hello " + input.text("name");
-        }
-    };
-
-    static final AgentListener QUIET = new AgentListener() {
-        @Override
-        public void onReply(int call, Reply reply, double spent) {}
-
-        @Override
-        public void onToolResult(ToolCall call, ToolResult result) {}
-    };
+    }
 
     /** What the model was sent at each step. */
     final List<List<Message>> seen = new ArrayList<>();
 
-    @SafeVarargs
-    final Agent agent(Limits limits, Function<List<Message>, Reply>... steps) {
-        List<Function<List<Message>, Reply>> recorded = new ArrayList<>();
+    Agent agent(Limits limits, List<Function<List<Message>, ChatResponse>> steps) {
+        List<Function<List<Message>, ChatResponse>> recorded = new ArrayList<>();
         for (var step : steps) {
             recorded.add(conversation -> {
-                seen.add(conversation);
+                seen.add(List.copyOf(conversation));
                 return step.apply(conversation);
             });
         }
         // Every call costs one dollar.
-        return new Agent(new ScriptedModel(recorded), "Be kind.", List.of(GREET), limits,
-                usage -> 1, QUIET);
-    }
-
-    static final Limits PLENTY = new Limits(10, 100);
-
-    ToolResult lastResult() {
-        return ((Message.ToolResults) seen.getLast().getLast()).results().getLast();
+        return new Agent(new ScriptedModel(recorded), "Be kind.", List.of(new Greeter()), limits,
+                usage -> 1, AgentListener.SILENT);
     }
 
     @Test
     void answersWithoutTools() {
-        assertEquals("42", agent(PLENTY, c -> answer("42")).run("What is the answer?"));
-        assertEquals(List.of(new Message.User("What is the answer?")), seen.getFirst());
+        // The brackets would break a template.
+        assertEquals("42", agent(PLENTY, List.of(c -> answer("42"))).run("What is {x} in <y>?"));
+        assertEquals(List.of("Be kind.", "What is {x} in <y>?"),
+                seen.getFirst().stream().map(Message::getText).toList());
     }
 
     @Test
     void runsAToolAndSendsTheWholeConversationBack() {
-        var result = agent(PLENTY, c -> callTool("greet", Map.of("name", "Ada")), c -> answer("Done"))
-                .run("Greet Ada");
-        assertEquals("Done", result);
-        assertEquals(3, seen.getLast().size()); // the task, the request for a tool, its result
-        assertEquals(new ToolResult("call-greet", "hello Ada", false), lastResult());
+        var agent = agent(PLENTY, List.of(c -> callTool("greet", ADA), c -> answer("Done")));
+        assertEquals("Done", agent.run("Greet Ada"));
+        assertEquals(4, seen.getLast().size()); // instructions, task, request for a tool, its result
+        assertEquals("hello\n\"Ada\"", lastResult(seen.getLast())); // plain, not JSON
+        assertEquals(2, agent.calls());
+        assertEquals(2, agent.spent());
     }
 
     @Test
     void answersEveryToolCallInOneMessage() {
-        var two = new Reply("", List.of(
-                new ToolCall("a", "greet", Map.of("name", "Ada")),
-                new ToolCall("b", "greet", Map.of("name", "Bob"))), Reply.Stop.TOOLS, Usage.NONE, null);
-        agent(PLENTY, c -> two, c -> answer("Done")).run("Greet both");
-        var results = (Message.ToolResults) seen.getLast().getLast();
-        assertEquals(List.of("a", "b"), results.results().stream().map(ToolResult::callId).toList());
+        agent(PLENTY, List.of(
+                c -> callTools(new AssistantMessage.ToolCall("a", "function", "greet", ADA),
+                        new AssistantMessage.ToolCall("b", "function", "greet", ADA)),
+                c -> answer("Done"))).run("Greet twice");
+        var results = (ToolResponseMessage) seen.getLast().getLast();
+        assertEquals(List.of("a", "b"),
+                results.getResponses().stream().map(ToolResponseMessage.ToolResponse::id).toList());
     }
 
     @Test
     void reportsToolProblemsToTheModelAndCarriesOn() {
-        assertEquals("Done", agent(PLENTY, c -> callTool("greet", Map.of()), c -> answer("Done")).run("x"));
-        assertEquals(new ToolResult("call-greet", "'name' is required and must be text.", true), lastResult());
+        assertEquals("Error: 'name' is required.", resultOf("greet", "{}"));
+        assertEquals("Error: There is no tool called delete.", resultOf("delete", "{}"));
+        String badArguments = "Error: The tool could not use these arguments. Check their names and types.";
+        assertEquals(badArguments, resultOf("greet", "{\"name\":\"Ada\",\"times\":\"many\"}"));
+        assertEquals(badArguments, resultOf("greet", "{\"name\":"));
+    }
 
-        assertEquals("Done", agent(PLENTY, c -> callTool("delete", Map.of()), c -> answer("Done")).run("x"));
-        assertEquals("There is no tool called delete.", lastResult().text());
+    String resultOf(String tool, String input) {
+        assertEquals("Done", agent(PLENTY, List.of(c -> callTool(tool, input), c -> answer("Done"))).run("x"));
+        return lastResult(seen.getLast());
     }
 
     @Test
     void stopsAtTheCallLimit() {
-        Function<List<Message>, Reply> again = c -> callTool("greet", Map.of("name", "Ada"));
-        var agent = agent(new Limits(3, 100), Collections.nCopies(9, again).toArray(Function[]::new));
+        var agent = agent(new Limits(3, 100), Collections.nCopies(9, c -> callTool("greet", ADA)));
         var e = assertThrows(AgentStoppedException.class, () -> agent.run("Never stop"));
         assertTrue(e.getMessage().contains("all 3 model calls"));
-        assertEquals(3, seen.size());
+        assertEquals(3, agent.calls());
     }
 
     @Test
     void stopsAtTheSpendingLimit() {
-        Function<List<Message>, Reply> again = c -> callTool("greet", Map.of("name", "Ada"));
-        var agent = agent(new Limits(100, 2), Collections.nCopies(9, again).toArray(Function[]::new));
+        var agent = agent(new Limits(100, 2), Collections.nCopies(9, c -> callTool("greet", ADA)));
         var e = assertThrows(AgentStoppedException.class, () -> agent.run("Never stop"));
         assertTrue(e.getMessage().contains("spending limit of $2.00"));
         assertEquals(2, seen.size());
     }
 
+    @Test
+    void doesNotStopALongRunBeforeOurOwnLimit() {
+        // Spring AI by itself would stop after 40 uses of one tool.
+        var steps = new ArrayList<Function<List<Message>, ChatResponse>>(
+                Collections.nCopies(60, c -> callTool("greet", ADA)));
+        steps.add(c -> answer("Done"));
+        assertEquals("Done", agent(new Limits(100, 100), steps).run("x"));
+        assertEquals(60, greetings);
+    }
+
     @ParameterizedTest
-    @EnumSource(value = Reply.Stop.class, names = {"TOO_LONG", "REFUSED", "OTHER"})
-    void neverRunsToolsFromAReplyThatWasCutShort(Reply.Stop stop) {
-        var cut = new Reply("", callTool("greet", Map.of("name", "Ada")).toolCalls(), stop, Usage.NONE, null);
-        assertThrows(AgentStoppedException.class, () -> agent(PLENTY, c -> cut).run("x"));
-        assertEquals(1, seen.size());
+    @ValueSource(strings = {"max_tokens", "MAX_TOKENS", "refusal", "SAFETY", "MALFORMED_FUNCTION_CALL"})
+    void neverRunsToolsFromAReplyThatWasCutShort(String reason) {
+        var message = callTool("greet", ADA).getResult().getOutput();
+        assertThrows(AgentStoppedException.class,
+                () -> agent(PLENTY, List.of(c -> reply(message, reason))).run("x"));
+        assertEquals(0, greetings);
     }
 }

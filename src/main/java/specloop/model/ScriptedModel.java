@@ -3,52 +3,87 @@ package specloop.model;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.List;
-import java.util.Map;
 import java.util.function.Function;
+import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.messages.Message;
+import org.springframework.ai.chat.messages.ToolResponseMessage;
+import org.springframework.ai.chat.metadata.ChatGenerationMetadata;
+import org.springframework.ai.chat.model.ChatModel;
+import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.chat.model.Generation;
+import org.springframework.ai.chat.prompt.ChatOptions;
+import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.ai.model.tool.ToolCallingChatOptions;
 
 /**
  * A stand-in that plays back prepared replies. It is free, instant and always the same, which makes
  * it ideal for testing the harness. It says nothing about how well a real model would do.
  */
-public final class ScriptedModel implements Model {
+public final class ScriptedModel implements ChatModel {
 
     /** A step can look at the conversation so far, to react to what a tool returned. */
-    private final Deque<Function<List<Message>, Reply>> steps;
+    private final Deque<Function<List<Message>, ChatResponse>> steps;
 
-    public ScriptedModel(List<Function<List<Message>, Reply>> steps) {
+    public ScriptedModel(List<Function<List<Message>, ChatResponse>> steps) {
         this.steps = new ArrayDeque<>(steps);
     }
 
     @Override
-    public Reply send(String instructions, List<Message> conversation, List<ToolSpec> tools) {
+    public ChatResponse call(Prompt prompt) {
         if (steps.isEmpty()) {
             throw new IllegalStateException("The script is over, but the agent asked for more.");
         }
-        return steps.poll().apply(conversation);
+        return steps.poll().apply(prompt.getInstructions());
     }
 
-    public static Reply answer(String text) {
-        return new Reply(text, List.of(), Reply.Stop.DONE, Usage.NONE, null);
+    /** Options that can carry tools, as those of every real model here can. */
+    @Override
+    public ChatOptions getOptions() {
+        return ToolCallingChatOptions.builder().build();
     }
 
-    public static Reply callTool(String name, Map<String, Object> input) {
-        var call = new ToolCall("call-" + name, name, input);
-        return new Reply("", List.of(call), Reply.Stop.TOOLS, Usage.NONE, null);
+    public static ChatResponse answer(String text) {
+        return reply(new AssistantMessage(text), "stop");
+    }
+
+    public static ChatResponse callTool(String name, String arguments) {
+        return callTools(new AssistantMessage.ToolCall("call-" + name, "function", name, arguments));
+    }
+
+    public static ChatResponse callTools(AssistantMessage.ToolCall... calls) {
+        return reply(AssistantMessage.builder().content("").toolCalls(List.of(calls)).build(), "tool_calls");
+    }
+
+    public static ChatResponse reply(AssistantMessage message, String finishReason) {
+        return new ChatResponse(List.of(new Generation(message,
+                ChatGenerationMetadata.builder().finishReason(finishReason).build())));
+    }
+
+    /** What the last tool returned. */
+    public static String lastResult(List<Message> conversation) {
+        return ((ToolResponseMessage) conversation.getLast()).getResponses().getLast().responseData();
     }
 
     /** A short run that works on any folder: list the files, read the first one, then answer. */
-    public static ScriptedModel demo() {
+    public static ScriptedModel askDemo() {
         return new ScriptedModel(List.of(
-                conversation -> callTool("list_files", Map.of()),
-                conversation -> callTool("read_file", Map.of("path", firstLine(conversation))),
+                conversation -> callTool("list_files", "{}"),
+                conversation -> callTool("read_file", "{\"path\":\"%s\"}"
+                        .formatted(lastResult(conversation).lines().findFirst().orElse(""))),
                 conversation -> answer("""
-                        This is the stand-in, not a real model, so it cannot answer your question. \
-                        It listed the files and read %s, which is how a real run begins.\
-                        """.formatted(firstLine(conversation.subList(0, 3))))));
+                        This is the stand-in, not a real model, so it cannot answer your question. It \
+                        listed the files and read the first one, which is how a real run begins.""")));
     }
 
-    private static String firstLine(List<Message> conversation) {
-        var results = (Message.ToolResults) conversation.getLast();
-        return results.results().getFirst().text().lines().findFirst().orElse("");
+    /** Adds one file and runs the tests, whatever the task says. */
+    public static ScriptedModel changeDemo() {
+        return new ScriptedModel(List.of(
+                conversation -> callTool("list_files", "{}"),
+                conversation -> callTool("write_file",
+                        "{\"path\":\"SPECLOOP-DEMO.md\",\"content\":\"Written by the stand-in.\\n\"}"),
+                conversation -> callTool("run_tests", "{}"),
+                conversation -> answer("""
+                        This is the stand-in, not a real model, so it ignored the task. It added \
+                        SPECLOOP-DEMO.md and ran the tests, to show the steps of a real run.""")));
     }
 }

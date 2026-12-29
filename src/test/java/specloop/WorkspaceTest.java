@@ -81,4 +81,28 @@ class WorkspaceTest {
                 .map(workspace::display).toList();
         assertEquals(java.util.List.of("src/App.java"), names);
     }
+
+    @Test
+    void allowsNewFilesInside() {
+        assertEquals("a/b/New.java", workspace.display(workspace.resolveForWriting("a/b/New.java")));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"../new.txt", "src/../../new.txt", "/tmp/new.txt", ".git/hooks/pre-commit",
+            ".env", "a/.env.local", "src", "src/App.java/x"})
+    void refusesToWriteElsewhere(String path) {
+        assertThrows(ToolException.class, () -> workspace.resolveForWriting(path));
+    }
+
+    @Test
+    void refusesToWriteThroughLinks() throws IOException {
+        Files.createSymbolicLink(project.resolve("out"), temp.resolve("project-two"));
+        Files.createSymbolicLink(project.resolve("link.txt"), temp.resolve("secret.txt"));
+        Files.createSymbolicLink(project.resolve("dangling.txt"), temp.resolve("not-there.txt"));
+        Files.createSymbolicLink(project.resolve("config"), project.resolve(".git"));
+        for (var path : java.util.List.of("out/new.txt", "out/a/new.txt", "link.txt", "dangling.txt",
+                "config/hooks/x")) {
+            assertThrows(ToolException.class, () -> workspace.resolveForWriting(path), path);
+        }
+    }
 }

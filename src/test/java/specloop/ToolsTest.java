@@ -8,83 +8,129 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Map;
+import java.time.Duration;
+import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
+import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.api.io.TempDir;
-import specloop.tools.ListFiles;
-import specloop.tools.ReadFile;
-import specloop.tools.SearchFiles;
-import specloop.tools.Tool;
+import specloop.tools.CommandRunner;
+import specloop.tools.EditTools;
+import specloop.tools.ReadTools;
+import specloop.tools.TestTool;
 import specloop.tools.ToolException;
-import specloop.tools.ToolInput;
 import specloop.tools.Workspace;
 
 class ToolsTest {
 
+    static final String APP = "class App {\n  int Count;\n}\n";
+
     @TempDir Path project;
-    Workspace workspace;
+    ReadTools read;
+    EditTools edit;
 
     @BeforeEach
     void setUp() throws IOException {
-        workspace = new Workspace(project);
+        var workspace = new Workspace(project);
+        read = new ReadTools(workspace);
+        edit = new EditTools(workspace);
         Files.createDirectories(project.resolve("src"));
-        Files.writeString(project.resolve("src/App.java"), "class App {\n  int Count;\n}\n");
+        Files.writeString(project.resolve("src/App.java"), APP);
         Files.write(project.resolve("logo.png"), new byte[] {(byte) 0x89, 'P', (byte) 0xff, 0});
     }
 
-    static String run(Tool tool, Map<String, Object> input) throws ToolException {
-        return tool.run(new ToolInput(input));
+    @Test
+    void listsFiles() {
+        assertEquals("logo.png\nsrc/App.java", read.listFiles(null));
+        assertEquals("src/App.java", read.listFiles("src"));
     }
 
     @Test
-    void listsFiles() throws ToolException {
-        assertEquals("logo.png\nsrc/App.java", run(new ListFiles(workspace), Map.of()));
-        assertEquals("src/App.java", run(new ListFiles(workspace), Map.of("folder", "src")));
+    void readsWithLineNumbers() {
+        assertEquals("1: class App {\n2:   int Count;\n3: }\n", read.readFile("src/App.java", null));
     }
 
     @Test
-    void readsWithLineNumbers() throws ToolException {
-        assertEquals("1: class App {\n2:   int Count;\n3: }\n",
-                run(new ReadFile(workspace), Map.of("path", "src/App.java")));
-    }
-
-    @Test
-    void readsLongFilesInParts() throws Exception {
-        Files.writeString(project.resolve("long.txt"),
-                IntStream.rangeClosed(1, 450).mapToObj(i -> "row " + i)
-                        .collect(Collectors.joining("\n")));
-        String first = run(new ReadFile(workspace), Map.of("path", "long.txt"));
+    void readsLongFilesInParts() throws IOException {
+        Files.writeString(project.resolve("long.txt"), IntStream.rangeClosed(1, 450)
+                .mapToObj(i -> "row " + i).collect(Collectors.joining("\n")));
+        String first = read.readFile("long.txt", null);
         assertTrue(first.contains("400: row 400\n"));
         assertFalse(first.contains("401: "));
-        assertTrue(first.endsWith("[50 more lines. Continue with start_line 401.]"));
-        String rest = run(new ReadFile(workspace), Map.of("path", "long.txt", "start_line", 401));
-        assertTrue(rest.startsWith("401: row 401\n") && rest.endsWith("450: row 450\n"));
+        assertTrue(first.endsWith("[50 more lines. Continue with startLine 401.]"));
+        assertTrue(read.readFile("long.txt", 401).startsWith("401: row 401\n"));
     }
 
     @Test
-    void searchesTextFilesAndSkipsTheRest() throws ToolException {
-        assertEquals("src/App.java:2: int Count;",
-                run(new SearchFiles(workspace), Map.of("text", "COUNT")));
-        assertEquals("No matches.", run(new SearchFiles(workspace), Map.of("text", "missing")));
+    void searchesTextFilesAndSkipsTheRest() {
+        assertEquals("src/App.java:2: int Count;", read.searchFiles("COUNT", null));
+        assertEquals("No matches.", read.searchFiles("missing", null));
+    }
+
+    @Test
+    void replacesText() throws IOException {
+        edit.replaceText("src/App.java", "int Count", "long count");
+        assertEquals("class App {\n  long count;\n}\n", Files.readString(project.resolve("src/App.java")));
+        assertEquals(Set.of("src/App.java"), edit.changedFiles());
+    }
+
+    @Test
+    void keepsWindowsLineEndings() throws IOException {
+        Files.writeString(project.resolve("win.txt"), "a\r\nb\r\nc\r\n");
+        edit.replaceText("win.txt", "a\nb", "a\nx\nb");
+        assertEquals("a\r\nx\r\nb\r\nc\r\n", Files.readString(project.resolve("win.txt")));
+    }
+
+    @Test
+    void createsAndReplacesFiles() throws IOException {
+        assertEquals("Created a/b.txt.", edit.writeFile("a/b.txt", "one"));
+        assertEquals("Replaced a/b.txt.", edit.writeFile("a/b.txt", "two"));
+        assertEquals("two", Files.readString(project.resolve("a/b.txt")));
     }
 
     @Test
     void explainsMistakesToTheModel() {
-        var read = new ReadFile(workspace);
-        assertProblem("'path' is required", read, Map.of());
-        assertProblem("'path' is required", read, Map.of("path", 7));
-        assertProblem("must be a whole number", read, Map.of("path", "src/App.java", "start_line", "x"));
-        assertProblem("has lines 1 to 3", read, Map.of("path", "src/App.java", "start_line", 9));
-        assertProblem("is not a text file", read, Map.of("path", "logo.png"));
-        assertProblem("Use list_files", read, Map.of("path", "src"));
-        assertProblem("Use read_file", new ListFiles(workspace), Map.of("folder", "logo.png"));
+        assertProblem("'path' is required", () -> read.readFile(null, null));
+        assertProblem("has lines 1 to 3", () -> read.readFile("src/App.java", 9));
+        assertProblem("is not a text file", () -> read.readFile("logo.png", null));
+        assertProblem("Use list_files", () -> read.readFile("src", null));
+        assertProblem("Use read_file", () -> read.listFiles("logo.png"));
+        assertProblem("is not in src/App.java", () -> edit.replaceText("src/App.java", "nope", "x"));
+        assertProblem("more than once", () -> edit.replaceText("src/App.java", "\n", "x"));
+        assertProblem("There is no file", () -> edit.replaceText("new.txt", "a", "b"));
+        assertProblem("is not a text file", () -> edit.replaceText("logo.png", "P", "b"));
+        assertProblem("'content' is required", () -> edit.writeFile("x.txt", null));
+        assertEquals(Set.of(), edit.changedFiles());
     }
 
-    static void assertProblem(String expected, Tool tool, Map<String, Object> input) {
-        var e = assertThrows(ToolException.class, () -> run(tool, input));
+    static void assertProblem(String expected, Executable action) {
+        var e = assertThrows(ToolException.class, action);
         assertTrue(e.getMessage().contains(expected), e.getMessage());
+    }
+
+    @Test
+    void asksBeforeRunningTests() {
+        var runner = new CommandRunner(project, Duration.ofSeconds(20));
+        assertProblem("did not allow", new TestTool(runner, "echo ran", question -> false)::runTests);
+        assertEquals("The tests passed.\nran", new TestTool(runner, "echo ran", question -> true).runTests());
+        assertTrue(new TestTool(runner, "exit 3", question -> true).runTests().startsWith("The tests failed."));
+    }
+
+    @Test
+    @DisabledOnOs(OS.WINDOWS)
+    void stopsCommandsThatTakeTooLongAndTheirChildren() throws Exception {
+        long start = System.nanoTime();
+        // The child would write the file after two seconds if it were left running.
+        var result = new CommandRunner(project, Duration.ofMillis(500))
+                .run("echo begun; (sleep 2; touch late.txt) & wait");
+        assertTrue(Duration.ofNanos(System.nanoTime() - start).toMillis() < 2000);
+        assertFalse(result.passed());
+        assertTrue(result.output().startsWith("begun"));
+        Thread.sleep(2200);
+        assertFalse(Files.exists(project.resolve("late.txt")));
     }
 }
