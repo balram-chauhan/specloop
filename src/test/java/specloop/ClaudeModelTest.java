@@ -22,6 +22,7 @@ import specloop.model.ClaudeModel;
 import specloop.model.Message;
 import specloop.model.ModelException;
 import specloop.model.Pricing;
+import specloop.model.Provider;
 import specloop.model.Reply;
 import specloop.model.ToolCall;
 import specloop.model.ToolResult;
@@ -67,9 +68,14 @@ class ClaudeModelTest {
             exchange.close();
         });
         server.start();
-        model = new ClaudeModel(AnthropicOkHttpClient.builder()
+        model = connect(Provider.CLAUDE);
+    }
+
+    ClaudeModel connect(Provider provider) {
+        return new ClaudeModel(provider, AnthropicOkHttpClient.builder()
                 .apiKey("test").maxRetries(0)
-                .baseUrl("http://127.0.0.1:" + server.getAddress().getPort()).build(), "claude-opus-5-6");
+                .baseUrl("http://127.0.0.1:" + server.getAddress().getPort()).build(),
+                provider.defaultModel());
     }
 
     @AfterEach
@@ -127,6 +133,53 @@ class ClaudeModelTest {
                 () -> model.send("s", List.of(new Message.User("Hi")), TOOLS));
         assertEquals("Claude did not accept your sign-in. The README explains how to set it up.",
                 e.getMessage());
+    }
+
+    /** Other models leave out parts that Claude always sends, such as a signature. */
+    @Test
+    void worksWithOtherModels() {
+        responses.add("""
+                {"id":"x","type":"message","role":"assistant","model":"glm","stop_reason":"tool_use",
+                 "content":[{"type":"thinking","thinking":"Hmm."},
+                   {"type":"tool_use","id":"call_1","name":"read_file","input":{"path":"A.java"}}],
+                 "usage":{"input_tokens":10,"output_tokens":40}}""");
+        responses.add(ANSWERS);
+        var free = connect(Provider.OPENROUTER);
+        var question = new Message.User("Hi");
+        Reply first = free.send("s", List.of(question), TOOLS);
+        assertEquals(new Usage(10, 0, 0, 40), first.usage());
+        var result = new Message.ToolResults(List.of(new ToolResult("call_1", "class A {}", false)));
+        assertEquals("It is an app.", free.send("s", List.of(question, first, result), TOOLS).text());
+
+        JsonNode sent = requests.getLast();
+        assertEquals("z-ai/glm-5.3:free", sent.at("/model").asText());
+        assertEquals("Hmm.", sent.at("/messages/1/content/0/thinking").asText());
+        assertEquals("call_1", sent.at("/messages/1/content/1/id").asText());
+        assertTrue(sent.at("/cache_control").isMissingNode());
+        assertEquals("ephemeral", sentByClaude().at("/cache_control/type").asText());
+    }
+
+    private JsonNode sentByClaude() {
+        responses.add(ANSWERS);
+        model.send("s", List.of(new Message.User("Hi")), TOOLS);
+        return requests.getLast();
+    }
+
+    @Test
+    void refusesModelsWhosePriceIsUnknown() {
+        assertEquals(0, Provider.OPENROUTER.cost("z-ai/glm-5.3:free", new Usage(9, 9, 9, 9)));
+        assertEquals(0, Provider.OLLAMA.cost("gpt-oss:20b", new Usage(9, 9, 9, 9)));
+        for (var paid : List.of("z-ai/glm-5.3", "openrouter/free", "openrouter/auto")) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> Provider.OPENROUTER.cost(paid, Usage.NONE));
+        }
+        for (var cloud : List.of("glm-4.7:cloud", "gpt-oss:120b-cloud")) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> Provider.OLLAMA.cost(cloud, Usage.NONE));
+        }
+        assertThrows(IllegalArgumentException.class,
+                () -> Provider.CLAUDE.cost("z-ai/glm-5.3:free", Usage.NONE));
+        assertThrows(IllegalArgumentException.class, () -> Provider.OPENROUTER.connect(Map.of()));
     }
 
     @Test

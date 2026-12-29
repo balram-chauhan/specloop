@@ -23,18 +23,21 @@ import java.util.Optional;
 import java.util.stream.Collectors;
 
 /**
- * Claude, through Anthropic's Java SDK. This class only translates between our types and theirs, so
- * supporting another provider means writing one more class like it.
+ * Claude, or another model behind an address that understands Claude's message format, through
+ * Anthropic's Java SDK. This class only translates between our types and theirs. A provider with a
+ * format of its own would need one more class like it.
  */
 public final class ClaudeModel implements Model {
 
     /** The longest reply we accept, in tokens. */
     private static final long MAX_OUTPUT = 16_000;
 
+    private final Provider provider;
     private final AnthropicClient client;
     private final String name;
 
-    public ClaudeModel(AnthropicClient client, String name) {
+    public ClaudeModel(Provider provider, AnthropicClient client, String name) {
+        this.provider = provider;
         this.client = client;
         this.name = name;
     }
@@ -44,25 +47,29 @@ public final class ClaudeModel implements Model {
         var request = MessageCreateParams.builder()
                 .model(name)
                 .maxTokens(MAX_OUTPUT)
-                .system(instructions)
-                // Each call repeats the conversation. Caching makes the repeated part cheap.
-                .cacheControl(CacheControlEphemeral.builder().build());
+                .system(instructions);
+        if (provider == Provider.CLAUDE) {
+            // Each call repeats the conversation. Caching makes the repeated part cheap.
+            request.cacheControl(CacheControlEphemeral.builder().build());
+        }
         tools.forEach(tool -> request.addTool(toClaude(tool)));
         conversation.forEach(message -> request.addMessage(toClaude(message)));
 
         try {
             return fromClaude(client.messages().create(request.build()));
         } catch (UnauthorizedException e) {
-            throw new ModelException(
-                    "Claude did not accept your sign-in. The README explains how to set it up.", e);
+            throw new ModelException(provider.label
+                    + " did not accept your sign-in. The README explains how to set it up.", e);
         } catch (RateLimitException e) {
-            throw new ModelException("Claude's rate limit was reached. Wait a little and retry.", e);
+            throw new ModelException(provider.label
+                    + " says you reached a rate limit: " + e.getMessage(), e);
         } catch (AnthropicServiceException e) {
-            throw new ModelException("Claude returned an error: " + e.getMessage(), e);
+            throw new ModelException(provider.label + " returned an error: " + e.getMessage(), e);
         } catch (AnthropicIoException e) {
-            throw new ModelException("Could not reach Claude: " + e.getMessage(), e);
+            throw new ModelException("Could not reach " + provider.label + ": " + e.getMessage(), e);
         } catch (AnthropicException e) {
-            throw new ModelException("The call to Claude failed: " + e.getMessage(), e);
+            throw new ModelException(
+                    "The call to " + provider.label + " failed: " + e.getMessage(), e);
         }
     }
 

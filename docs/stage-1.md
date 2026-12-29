@@ -72,6 +72,9 @@ This only translates between our types and Anthropic's. Two parts deserve a look
   less for the part it has seen before. You can see this in the "from cache" number as a run
   goes on.
 
+`Provider.java` lists who can run the model. OpenRouter and Ollama copied Claude's message format,
+so the same class can talk to them. Neither the loop nor the tools know which one is in use.
+
 ## 6. Testing without a model: `model/ScriptedModel.java`
 
 `Model` is an interface, so the tests swap in a stand-in with prepared replies. That checks the

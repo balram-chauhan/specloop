@@ -25,6 +25,37 @@ java -jar target/specloop.jar ask . "How does the loop end?"
 java -jar target/specloop.jar ask . "How does the loop end?" --model claude-haiku-5-5   # much cheaper
 ```
 
+### Free models
+
+Two other providers understand the same message format, so the agent can use them too. Free models
+vary in quality, and one may choose tools badly or stop early where a stronger one would not.
+
+**OpenRouter** runs free models on the internet. Create a key at
+[openrouter.ai/keys](https://openrouter.ai/keys); no payment is needed. Without buying credits you
+get 50 model calls a day, and one question often takes 3 to 10.
+
+```bash
+export OPENROUTER_API_KEY=your-key
+java -jar target/specloop.jar ask . "How does the loop end?" --provider openrouter
+```
+
+The free list changes often. If the default is gone, choose another model whose name ends in
+`:free` from [the current list](https://openrouter.ai/models?max_price=0&supported_parameters=tools)
+and pass it with `--model`. Some free models only run if you allow training on your prompts in
+OpenRouter's privacy settings. Do not use those with private code.
+
+**Ollama** runs a model on your own computer, so your files stay there. The default model needs a
+download of about 14 GB and enough memory to hold it. Set the context length in Ollama's settings
+to 64K if your memory allows it, and at least 32K. With less, the model can lose the start of the
+conversation.
+
+```bash
+ollama pull gpt-oss:20b
+java -jar target/specloop.jar ask . "How does the loop end?" --provider ollama
+```
+
+### Limits
+
 A run stops after 20 model calls or about $0.50, whichever comes first. Change that with
 `--max-calls` and `--max-cost`. Add `--trace` to see everything the tools return to the model.
 

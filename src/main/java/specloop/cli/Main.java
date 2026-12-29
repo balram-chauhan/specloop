@@ -1,6 +1,5 @@
 package specloop.cli;
 
-import com.anthropic.client.okhttp.AnthropicOkHttpClient;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
@@ -16,7 +15,7 @@ import specloop.harness.Limits;
 import specloop.model.ClaudeModel;
 import specloop.model.Model;
 import specloop.model.ModelException;
-import specloop.model.Pricing;
+import specloop.model.Provider;
 import specloop.model.ScriptedModel;
 import specloop.model.Usage;
 import specloop.tools.ListFiles;
@@ -39,7 +38,8 @@ public final class Main implements Runnable {
             Answer briefly, in plain language. The answer is shown in a terminal.""";
 
     public static void main(String[] args) {
-        System.exit(new CommandLine(new Main()).execute(args));
+        System.exit(new CommandLine(new Main())
+                .setCaseInsensitiveEnumValuesAllowed(true).execute(args));
     }
 
     /** Without a command there is nothing to do but show what is possible. */
@@ -58,8 +58,13 @@ public final class Main implements Runnable {
         @Parameters(index = "1", description = "Your question, in quotes.")
         String question;
 
-        @Option(names = "--model", defaultValue = "claude-opus-5-6",
-                description = "Default: ${DEFAULT-VALUE}. claude-haiku-5-5 is much cheaper.")
+        @Option(names = "--provider", defaultValue = "claude",
+                description = "Who runs the model: claude, openrouter (free models) or ollama "
+                        + "(on this computer). Default: ${DEFAULT-VALUE}.")
+        Provider provider;
+
+        @Option(names = "--model", description = "Defaults: claude-opus-5-6 for claude, "
+                + "z-ai/glm-5.3:free for openrouter, gpt-oss:20b for ollama.")
         String modelName;
 
         @Option(names = "--max-calls", defaultValue = "20",
@@ -86,9 +91,10 @@ public final class Main implements Runnable {
                     model = ScriptedModel.demo();
                     pricing = usage -> 0;
                 } else {
-                    Pricing.cost(modelName, Usage.NONE); // Fail now if the price is not known.
-                    model = new ClaudeModel(AnthropicOkHttpClient.fromEnv(), modelName);
-                    pricing = usage -> Pricing.cost(modelName, usage);
+                    String name = modelName != null ? modelName : provider.defaultModel();
+                    provider.cost(name, Usage.NONE); // Fail now if the price is not known.
+                    model = new ClaudeModel(provider, provider.connect(System.getenv()), name);
+                    pricing = usage -> provider.cost(name, usage);
                 }
                 var agent = new Agent(
                         model,
