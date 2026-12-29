@@ -12,7 +12,6 @@ import picocli.CommandLine.Parameters;
 import specloop.harness.Agent;
 import specloop.harness.AgentStoppedException;
 import specloop.harness.Limits;
-import specloop.model.ClaudeModel;
 import specloop.model.Model;
 import specloop.model.ModelException;
 import specloop.model.Provider;
@@ -59,12 +58,12 @@ public final class Main implements Runnable {
         String question;
 
         @Option(names = "--provider", defaultValue = "claude",
-                description = "Who runs the model: claude, openrouter (free models) or ollama "
-                        + "(on this computer). Default: ${DEFAULT-VALUE}.")
+                description = "Who runs the model: claude, gemini, openrouter (free "
+                        + "models) or ollama (on this computer). Default: ${DEFAULT-VALUE}.")
         Provider provider;
 
         @Option(names = "--model", description = "Defaults: claude-opus-5-6 for claude, "
-                + "z-ai/glm-5.3:free for openrouter, gpt-oss:20b for ollama.")
+                + "gemini-3.5-flash-lite for gemini, z-ai/glm-5.3:free for openrouter, gpt-oss:20b for ollama.")
         String modelName;
 
         @Option(names = "--max-calls", defaultValue = "20",
@@ -93,7 +92,7 @@ public final class Main implements Runnable {
                 } else {
                     String name = modelName != null ? modelName : provider.defaultModel();
                     provider.cost(name, Usage.NONE); // Fail now if the price is not known.
-                    model = new ClaudeModel(provider, provider.connect(System.getenv()), name);
+                    model = provider.connect(name, System.getenv());
                     pricing = usage -> provider.cost(name, usage);
                 }
                 var agent = new Agent(

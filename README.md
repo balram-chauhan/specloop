@@ -27,8 +27,22 @@ java -jar target/specloop.jar ask . "How does the loop end?" --model claude-haik
 
 ### Free models
 
-Two other providers understand the same message format, so the agent can use them too. Free models
-vary in quality, and one may choose tools badly or stop early where a stronger one would not.
+Free models vary in quality, and one may choose tools badly or stop early where a stronger one
+would not.
+
+**Google Gemini** has a free plan. Create a key at
+[aistudio.google.com/apikey](https://aistudio.google.com/apikey).
+
+```bash
+export GEMINI_API_KEY=your-key
+java -jar target/specloop.jar ask . "How does the loop end?" --provider gemini
+```
+
+On the free plan, Google uses what you send to improve its products, so do not use it with private
+code. The default is `gemini-3.5-flash-lite`. `gemini-3.6-flash` and `gemini-3.8-flash` are
+stronger but may allow far fewer calls a day. [Your limits](https://aistudio.google.com/rate-limit)
+are shown in AI Studio. The program cannot tell which plan a key is on, so the cost it prints is
+what a paid key would be charged. On the free plan you pay nothing.
 
 **OpenRouter** runs free models on the internet. Create a key at
 [openrouter.ai/keys](https://openrouter.ai/keys); no payment is needed. Without buying credits you

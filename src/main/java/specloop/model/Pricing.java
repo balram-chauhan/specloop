@@ -2,7 +2,7 @@ package specloop.model;
 
 /**
  * Turns {@link Usage} into an estimated cost in US dollars. Prices are per million tokens, as
- * listed by Anthropic in December 2026. Your bill is the authority, not this class.
+ * listed by Anthropic and Google in December 2026. Your bill is the authority, not this class.
  */
 public record Pricing(double input, double cacheRead, double cacheWrite, double output) {
 
@@ -14,6 +14,8 @@ public record Pricing(double input, double cacheRead, double cacheWrite, double 
             case "claude-haiku-5-5" -> totalInput <= 100_000
                     ? new Pricing(0.10, 0.01, 0.125, 0.50)
                     : new Pricing(0.50, 0.05, 0.625, 2.50);
+            case "gemini-3.5-flash-lite" -> new Pricing(0.30, 0.03, 0, 2.50);
+            case "gemini-3.6-flash", "gemini-3.8-flash" -> new Pricing(1.50, 0.15, 0, 7.50);
             default -> throw new IllegalArgumentException(
                     "No price is known for " + model + ", so its cost cannot be limited. "
                             + "Add it to Pricing.java.");

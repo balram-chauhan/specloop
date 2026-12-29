@@ -75,6 +75,19 @@ This only translates between our types and Anthropic's. Two parts deserve a look
 `Provider.java` lists who can run the model. OpenRouter and Ollama copied Claude's message format,
 so the same class can talk to them. Neither the loop nor the tools know which one is in use.
 
+### The same thing without a library: `model/GeminiModel.java`
+
+Google has its own format, so Gemini needs its own class. It sends the web request itself, which
+makes it the best place to see that a model call is only JSON going out and JSON coming back. Two
+differences from Claude show why `Model` hides the details:
+
+- Claude says it stopped *because* it wants tools. Gemini just says `STOP`, so we look for tool
+  requests in the reply.
+- Claude matches a result to a request by id. Gemini also needs the name of the tool.
+
+Both want their earlier replies back unchanged. Gemini signs its tool requests and rejects a
+conversation where a signature is missing.
+
 ## 6. Testing without a model: `model/ScriptedModel.java`
 
 `Model` is an interface, so the tests swap in a stand-in with prepared replies. That checks the

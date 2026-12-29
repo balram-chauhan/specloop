@@ -179,7 +179,8 @@ class ClaudeModelTest {
         }
         assertThrows(IllegalArgumentException.class,
                 () -> Provider.CLAUDE.cost("z-ai/glm-5.3:free", Usage.NONE));
-        assertThrows(IllegalArgumentException.class, () -> Provider.OPENROUTER.connect(Map.of()));
+        assertThrows(IllegalArgumentException.class, () -> Provider.OPENROUTER.connect("x:free", Map.of()));
+        assertThrows(IllegalArgumentException.class, () -> Provider.GEMINI.connect("x", Map.of()));
     }
 
     @Test
