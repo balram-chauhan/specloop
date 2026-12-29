@@ -5,7 +5,7 @@ way to measure how good it is. Allow about 30 minutes, in this order.
 
 ## 1. What the framework took over: `harness/Agent.java`
 
-Compare it with [the version from stage 1](https://github.com/balram-chauhan/specloop/blob/stage-1/src/main/java/specloop/harness/Agent.java).
+Compare it with [the version from stage 1](https://github.com/balram-chauhan/specloop/blob/3176d97/src/main/java/specloop/harness/Agent.java).
 
 | Stage 1, by hand | Now, in Spring AI |
 | --- | --- |
