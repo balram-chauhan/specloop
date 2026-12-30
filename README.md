@@ -17,13 +17,32 @@ done. These are the commands:
 | `runs` | Lists earlier runs, or shows everything that happened in one |
 | `resume` | Goes on with a run that stopped early |
 
-## Try it
+## Install
 
-You need Java 25. Maven comes with the project.
+On a Mac, or on Linux with [Homebrew](https://brew.sh). This also installs the Java it needs:
 
 ```bash
-./mvnw package                                                      # build and run the tests
-java -jar target/specloop.jar ask . "How does the loop end?" --demo   # free stand-in, no account
+brew install balram-chauhan/tap/specloop
+```
+
+Anywhere else, install Java 25, download `specloop.jar` from the
+[latest release](https://github.com/balram-chauhan/specloop/releases/latest), and use
+`java -jar specloop.jar` wherever this page says `specloop`. It also needs git.
+
+To build it from the source code, you need Java 25. Maven comes with the project:
+
+```bash
+git clone https://github.com/balram-chauhan/specloop.git && cd specloop
+./mvnw package                                        # build and run the tests
+alias specloop="java -jar $PWD/target/specloop.jar"   # until you close the terminal
+```
+
+## Try it
+
+In a folder with code:
+
+```bash
+specloop ask . "How does the loop end?" --demo   # free stand-in, no account
 ```
 
 The stand-in shows the steps but cannot really answer. For real answers, sign in to the Claude
@@ -32,8 +51,8 @@ API. It is billed by use, separately from a Claude subscription.
 ```bash
 ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
 
-java -jar target/specloop.jar ask . "How does the loop end?"
-java -jar target/specloop.jar ask . "How does the loop end?" --model claude-haiku-5-5   # much cheaper
+specloop ask . "How does the loop end?"
+specloop ask . "How does the loop end?" --model claude-haiku-5-5   # much cheaper
 ```
 
 ### Free models
@@ -46,7 +65,7 @@ would not.
 
 ```bash
 export GEMINI_API_KEY=your-key
-java -jar target/specloop.jar ask . "How does the loop end?" --provider gemini
+specloop ask . "How does the loop end?" --provider gemini
 ```
 
 On the free plan, Google uses what you send to improve its products, so do not use it with private
@@ -61,7 +80,7 @@ get 50 model calls a day, and one question often takes 3 to 10.
 
 ```bash
 export OPENROUTER_API_KEY=your-key
-java -jar target/specloop.jar ask . "How does the loop end?" --provider openrouter
+specloop ask . "How does the loop end?" --provider openrouter
 ```
 
 The free list changes often. If the default is gone, choose another model whose name ends in
@@ -76,7 +95,7 @@ conversation.
 
 ```bash
 ollama pull gpt-oss:20b
-java -jar target/specloop.jar ask . "How does the loop end?" --provider ollama
+specloop ask . "How does the loop end?" --provider ollama
 ```
 
 ### Limits
@@ -97,17 +116,17 @@ Work in a git repository. For a new product, an empty one will do:
 
 ```bash
 git init ../convert
-java -jar target/specloop.jar requirements ../convert "A command line program that converts temperatures"
+specloop requirements ../convert "A command line program that converts temperatures"
 ```
 
 An agent, the analyst, writes `requirements-draft.md` there. The program shows what changed, what the
 analyst assumed and what it wants to ask you. Then correct it as often as you like:
 
 ```bash
-java -jar target/specloop.jar requirements ../convert "Only Celsius and Fahrenheit. One decimal."
-java -jar target/specloop.jar requirements ../convert          # after you edited the draft: check it
-java -jar target/specloop.jar requirements ../convert --show   # what is different from the approved version
-java -jar target/specloop.jar requirements ../convert --undo   # back to the version before
+specloop requirements ../convert "Only Celsius and Fahrenheit. One decimal."
+specloop requirements ../convert          # after you edited the draft: check it
+specloop requirements ../convert --show   # what is different from the approved version
+specloop requirements ../convert --undo   # back to the version before
 ```
 
 In a new project, the analyst asks which language and framework you want. Your answer, such as
@@ -117,7 +136,7 @@ the rest. Choose the `--test` command of `build` to match.
 When it checks your own edits, the analyst can only ask questions. It cannot change your words.
 
 ```bash
-java -jar target/specloop.jar approve ../convert
+specloop approve ../convert
 ```
 
 This saves the draft as `requirements.md` and commits that file in your name. Only you can approve. Later
@@ -129,7 +148,7 @@ tests for the old words prove nothing about the new.
 ## Build what you approved
 
 ```bash
-java -jar target/specloop.jar build ../convert --test "java Tests.java" --provider gemini
+specloop build ../convert --test "java Tests.java" --provider gemini
 ```
 
 `--test` is the command that runs the project's tests. In a new project, the developer agent creates what
@@ -148,7 +167,7 @@ The result is on a branch. You decide:
 
 ```bash
 git merge specloop/20261230-091502-123                       # take it
-java -jar target/specloop.jar build ../convert --test "java Tests.java" \
+specloop build ../convert --test "java Tests.java" \
     --from specloop/20261230-091502-123 "Shorter messages"   # change it
 ```
 
@@ -162,7 +181,7 @@ free of charge. The warning about running tests [below](#change-a-project) appli
 To have only the reviewers look at something, commit it and name where it started:
 
 ```bash
-java -jar target/specloop.jar review . --since main --test "./mvnw test"
+specloop review . --since main --test "./mvnw test"
 ```
 
 ## Keep it in step
@@ -170,7 +189,7 @@ java -jar target/specloop.jar review . --since main --test "./mvnw test"
 Later, people change the code by hand, and tests break. From time to time, or after a pull, run:
 
 ```bash
-java -jar target/specloop.jar maintain ../convert --test "java Tests.java" --provider gemini
+specloop maintain ../convert --test "java Tests.java" --provider gemini
 ```
 
 1. The analyst looks at every commit that was made by hand since the last time. If the product does something
@@ -185,7 +204,7 @@ With `--check`, it only looks, without any agent or key. The exit code is 1 if s
 use it on a build server:
 
 ```bash
-java -jar target/specloop.jar maintain . --test "./mvnw test" --check
+specloop maintain . --test "./mvnw test" --check
 ```
 
 `requirements <folder> --discard` puts a draft aside if you do not want it.
@@ -196,7 +215,7 @@ The project must be a git repository with everything committed. Tell the program
 tests:
 
 ```bash
-java -jar target/specloop.jar change ../my-project "Add a --version option" --test "./mvnw test"
+specloop change ../my-project "Add a --version option" --test "./mvnw test"
 ```
 
 The agent works in a separate copy of the project. When it is done, the program runs the tests
@@ -214,7 +233,7 @@ conversation so far, the description of every tool, and the reply. It works with
 `requirements`, `eval` and `resume`.
 
 ```bash
-java -jar target/specloop.jar ask . "How does the loop end?" --provider gemini --show-calls
+specloop ask . "How does the loop end?" --provider gemini --show-calls
 ```
 
 They are also saved as one file each, in the folder `calls` of the run. `runs` with the run's id shows
@@ -226,10 +245,10 @@ A run can stop because it reached a limit, the daily quota ran out, the connecti
 pressed Ctrl+C. Every run is saved as it happens, so it can go on from there:
 
 ```bash
-java -jar target/specloop.jar runs                         # list them, newest first
-java -jar target/specloop.jar runs 20261230-091502-123     # show everything that happened in one
-java -jar target/specloop.jar resume                       # go on with the newest that stopped
-java -jar target/specloop.jar resume 20261230-091502-123   # or with a certain one
+specloop runs                         # list them, newest first
+specloop runs 20261230-091502-123     # show everything that happened in one
+specloop resume                       # go on with the newest that stopped
+specloop resume 20261230-091502-123   # or with a certain one
 ```
 
 The model stays the same, and the limits start again from zero.
@@ -239,8 +258,10 @@ The model stays the same, and the limits start again from zero.
 
 ## Score the agents
 
+The sample tasks come with the source code, so run this in a copy of it.
+
 ```bash
-java -jar target/specloop.jar eval --provider gemini
+specloop eval --provider gemini
 ```
 
 This runs the tasks in [`evals`](evals) and prints how many were solved. It makes real model calls,
@@ -249,7 +270,7 @@ runs each three times, because an agent's results vary. To see why a task failed
 end of its line to `runs`.
 
 ```bash
-java -jar target/specloop.jar eval --agent analyst --provider gemini
+specloop eval --agent analyst --provider gemini
 ```
 
 This scores the analyst on the sample requests in [`evals/analyst`](evals/analyst): clear, vague and
@@ -279,6 +300,12 @@ contradictory ones, and changes made by hand, among others. Two more need `--yes
 | `cli` | The commands |
 
 Walkthroughs: [stage 7](docs/stage-7.md), [stage 6](docs/stage-6.md), [stage 5](docs/stage-5.md), [stage 3](docs/stage-3.md), [stage 2](docs/stage-2.md), [stage 1](docs/stage-1.md)
+
+## Publish a release
+
+Set the version in `pom.xml` and `RootCommand.java` and merge that. Then open "Release" under Actions and press
+"Run workflow". It runs all tests, tags the version and publishes `specloop.jar`. After that, run "Update" in
+[homebrew-tap](https://github.com/balram-chauhan/homebrew-tap/actions).
 
 ## License
 
