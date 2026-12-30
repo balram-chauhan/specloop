@@ -16,6 +16,7 @@ import specloop.harness.Agent;
 import specloop.harness.AgentListener;
 import specloop.harness.AgentStoppedException;
 import specloop.harness.Limits;
+import specloop.maintenance.Maintenance;
 import specloop.model.Models;
 import specloop.model.ScriptedModel;
 import specloop.requirements.AnalystRun;
@@ -67,6 +68,7 @@ final class Worker {
             case ASK -> ScriptedModel.askDemo();
             case REQUIREMENTS -> ScriptedModel.requirementsDemo(start.task().isBlank());
             case BUILD -> ScriptedModel.buildDemo();
+            case MAINTAIN -> throw new IllegalArgumentException("There is no demo of maintenance.");
             case REVIEW -> throw new IllegalArgumentException("There is no demo of a review by itself.");
             case CHANGE, EVAL -> ScriptedModel.changeDemo();
         };
@@ -87,6 +89,7 @@ final class Worker {
                 case CHANGE -> change(log, model, limits, yes);
                 case REQUIREMENTS -> requirements(log, model, limits);
                 case BUILD -> build(log, model, limits, yes);
+                case MAINTAIN -> maintain(log, model, limits, yes);
                 case REVIEW -> review(log, model, limits, yes);
                 case EVAL -> throw new IllegalArgumentException("Evals have their own command.");
             };
@@ -164,6 +167,23 @@ final class Worker {
         } catch (AgentStoppedException e) {
             log.end(false, e.getMessage());
             System.err.println("\nThe build stopped before it was done. " + e.getMessage());
+            offerToContinue(log);
+            return 1;
+        }
+    }
+
+    private int maintain(RunLog log, ChatModel model, LimitOptions limits, boolean yes) throws IOException {
+        Start start = log.start();
+        var steps = steps(log, model, limits);
+        var job = new Maintenance.Job(Path.of(start.folder()), start.base(), start.from(), start.branch());
+        try {
+            var result = new Maintenance(steps, start.test(), Duration.ofMinutes(start.testMinutes()),
+                    new ConsoleApprover(new Scanner(System.in), System.out, yes)).run(job);
+            log.end(true, result.drafted() ? "Proposed requirements." : result.repair().status() + ".");
+            return MaintainCommand.show(result, job, steps);
+        } catch (AgentStoppedException e) {
+            log.end(false, e.getMessage());
+            System.err.println("\nMaintenance stopped before it was done. " + e.getMessage());
             offerToContinue(log);
             return 1;
         }

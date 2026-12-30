@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import specloop.change.Diff;
 import specloop.change.Git;
 import specloop.change.WorkingCopy;
 import specloop.requirements.Markdown;
@@ -55,7 +56,6 @@ public final class Review {
     public record Subject(Path root, Path copy, String base, String head, Requirements requirements,
             List<Judged> known) {}
 
-    private static final int MAX_DIFF = 60_000;
     private static final int LARGE = 200;
     private static final Pattern SENSITIVE = Pattern.compile("passw|secret|token|credential|api.?key|auth|login"
             + "|permission|session|cookie|crypt|md5|sha-?\\d|random|https?|socket|request|response|sql|query|html"
@@ -165,19 +165,11 @@ public final class Review {
                         .collect(Collectors.joining("\n"));
     }
 
-    /** Leaves out files that no agent may see, and the requirements, which it gets anyway. */
     private static String diff(Subject subject) {
-        var git = new Git(subject.root());
-        var files = git.run("diff", "--no-renames", "--name-only", subject.base(), subject.head()).lines()
-                .filter(name -> !name.equals(Store.APPROVED) && Workspace.mayBeRead(name)).toList();
-        if (files.isEmpty()) {
+        String diff = Diff.between(new Git(subject.root()), subject.base(), subject.head(), Store.APPROVED);
+        if (diff.isEmpty()) {
             throw new IllegalArgumentException("There is no change to review.");
         }
-        var command = new ArrayList<>(List.of("--literal-pathspecs", "diff", "--no-renames", "--no-ext-diff",
-                "--no-textconv", subject.base(), subject.head(), "--"));
-        command.addAll(files);
-        String diff = git.run(command.toArray(String[]::new));
-        return diff.length() <= MAX_DIFF ? diff : diff.substring(0, MAX_DIFF)
-                + "\n[The rest is left out. Read these files yourself: " + String.join(", ", files) + "]";
+        return diff;
     }
 }

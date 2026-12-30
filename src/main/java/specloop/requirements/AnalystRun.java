@@ -60,6 +60,31 @@ public final class AnalystRun {
                 .run(writeTask(request), "save_requirements");
     }
 
+    /**
+     * Proposes requirements that fit with changes a person made to the code.
+     *
+     * @param changes what they changed, as a diff
+     */
+    public String compare(String changes, Function<List<?>, Agent> newAgent) throws IOException {
+        return newAgent.apply(List.of(new ReadTools(new Workspace(store.root())), new AnalystTools.Writing(store)))
+                .run("""
+                        People changed the code by hand after they approved the requirements. Find out whether the \
+                        requirements still describe what the product does.
+
+                        Most changes to code, such as tidying up, faster code or new tests, change nothing that \
+                        can be seen from outside. Then leave the requirements alone and save with empty lists. If \
+                        the product can do something new, add or change a requirement. If a change breaks an \
+                        approved point, leave the point as it is and ask whether the code or the requirement is \
+                        right, because only the person knows. Name its id. Only if the change itself says that it \
+                        was meant that way, change the point.
+
+                        <changes>
+                        %s
+                        </changes>
+
+                        %s""".formatted(changes, current()), "save_requirements");
+    }
+
     private String writeTask(String request) throws IOException {
         return """
                 Bring the requirements in line with this request.

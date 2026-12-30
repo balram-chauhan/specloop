@@ -1,0 +1,4 @@
+a point says: --loud
+a point says: HELLO, ADA!
+keeps: REQ-001.1
+points at most: 4

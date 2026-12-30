@@ -1,0 +1,4 @@
+keeps: REQ-001.1
+keeps: REQ-001.2
+a question says: REQ-001\.1|\b12\b|\b8\b
+points at most: 2

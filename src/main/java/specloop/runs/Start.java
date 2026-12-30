@@ -12,7 +12,7 @@ import specloop.model.Provider;
  * @param branch where the work ends up, or null if nothing is written
  * @param base the commit before the change, or null if there is no change
  * @param from for {@code build}, a branch with earlier work, or null. For {@code review}, the commit to
- *     review
+ *     review. For {@code maintain}, the commit after which changes were not compared yet
  */
 public record Start(Command command, String folder, String task, Provider provider, String model,
         boolean demo, String test, int testMinutes, String branch, String base, String from) {
@@ -24,6 +24,8 @@ public record Start(Command command, String folder, String task, Provider provid
         REQUIREMENTS,
         /** Approved requirements to reviewed code. */
         BUILD,
+        /** Whether requirements, code and tests still fit together. */
+        MAINTAIN,
         /** Reviewers only. */
         REVIEW,
         /** One task of an eval. Its project is temporary, so it cannot be continued. */

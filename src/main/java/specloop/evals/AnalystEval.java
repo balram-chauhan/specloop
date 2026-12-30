@@ -9,6 +9,7 @@ import org.springframework.util.FileSystemUtils;
 import specloop.change.Git;
 import specloop.harness.Agent;
 import specloop.harness.AgentStoppedException;
+import specloop.maintenance.HandMade;
 import specloop.requirements.AnalystRun;
 import specloop.requirements.Markdown;
 import specloop.requirements.Store;
@@ -41,7 +42,17 @@ public final class AnalystEval {
             var agent = new Agent[1];
             List<String> problems;
             try {
-                new AnalystRun(store).run(task.request(), tools -> agent[0] = newAgent.apply(tools));
+                Function<List<?>, Agent> remember = tools -> agent[0] = newAgent.apply(tools);
+                Path change = task.folder().resolve("change");
+                if (Files.isDirectory(change)) {
+                    FileSystemUtils.copyRecursively(change, project);
+                    git.run("add", "--all");
+                    git.run("-c", "user.name=Ada", "-c", "user.email=ada@localhost", "commit", "--quiet", "--message",
+                            Files.readString(task.folder().resolve("message.txt")).strip());
+                    new AnalystRun(store).compare(HandMade.between(git, "HEAD~1", "HEAD").diff(), remember);
+                } else {
+                    new AnalystRun(store).run(task.request(), remember);
+                }
                 problems = task.broken(store.draft());
             } catch (AgentStoppedException e) {
                 problems = List.of("It stopped early. " + e.getMessage());

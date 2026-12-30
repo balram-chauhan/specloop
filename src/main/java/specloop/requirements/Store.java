@@ -100,6 +100,38 @@ public final class Store {
         Files.move(left, left.resolveSibling(left.getFileName() + ".undone"));
     }
 
+    /**
+     * Keeps the draft only if it changes a requirement or asks something.
+     *
+     * @return whether there is a draft now
+     */
+    public boolean keepUsefulDraft() throws IOException {
+        if (hasDraft() && draft().questions().isEmpty()
+                && Changes.between(approved(), draft().requirements()).isEmpty()) {
+            discard();
+        }
+        return hasDraft();
+    }
+
+    /** Puts the draft aside, with all its versions. */
+    public void discard() throws IOException {
+        if (!hasDraft()) {
+            throw new IllegalArgumentException("There is no draft.");
+        }
+        close("discarded-");
+    }
+
+    /** The next draft starts its own history. */
+    private void close(String reason) throws IOException {
+        keepVersion();
+        Files.delete(root.resolve(DRAFT));
+        int number = 1;
+        while (Files.exists(versions.resolveSibling("drafts-" + reason + number))) {
+            number++;
+        }
+        Files.move(versions, versions.resolveSibling("drafts-" + reason + number));
+    }
+
     /** Saves the draft as it is, unless it is the version that was saved last. */
     private void keepVersion() throws IOException {
         if (!hasDraft()) {
@@ -157,10 +189,7 @@ public final class Store {
             }
             throw e;
         }
-        keepVersion();
-        Files.delete(root.resolve(DRAFT));
-        // The next draft starts its own history.
-        Files.move(versions, versions.resolveSibling("drafts-before-" + git.run("rev-parse", "--short", "HEAD")));
+        close("approved-");
     }
 
     /** Everything that has to be right before a person can approve. */

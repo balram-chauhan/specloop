@@ -1,15 +1,15 @@
 # specloop
 
-An open source tool that will take requirements, deliver tested code, and keep the two in step.
-It is being built in stages on Spring Boot and Spring AI, so that every part can be understood.
-
-**Stage 6 of 7.** These are the commands:
+An open source tool that takes requirements, delivers tested code, and keeps the two in step.
+It was built in stages on Spring Boot and Spring AI, so that every part can be understood. All seven are
+done. These are the commands:
 
 | Command | What it does |
 | --- | --- |
 | `requirements` | Turns what you want into requirements, and corrects them as often as you like |
 | `approve` | Accepts the requirements and commits them to your project |
 | `build` | Turns the approved requirements into reviewed code, on a branch of its own |
+| `maintain` | Checks that requirements, code and tests still fit together, and proposes what to do if not |
 | `review` | Lets the reviewers look at any change |
 | `ask` | Answers a question about a code folder. It can only read |
 | `change` | Makes a small change to a project, on a branch of its own, and runs the tests |
@@ -165,6 +165,31 @@ To have only the reviewers look at something, commit it and name where it starte
 java -jar target/specloop.jar review . --since main --test "./mvnw test"
 ```
 
+## Keep it in step
+
+Later, people change the code by hand, and tests break. From time to time, or after a pull, run:
+
+```bash
+java -jar target/specloop.jar maintain ../convert --test "java Tests.java" --provider gemini
+```
+
+1. The analyst looks at every commit that was made by hand since the last time. If the product does something
+   new, it proposes requirements. If a change breaks an approved point, it asks you which one is right. You
+   decide on the draft as always, and run `maintain` again.
+2. If tests fail, or a point has no test, the developer repairs that on a branch, and the reviewers look at it.
+
+If nothing changed and nothing is broken, no agent is called and it costs nothing. `maintain` changes neither
+your code nor what you approved.
+
+With `--check`, it only looks, without any agent or key. The exit code is 1 if something is broken, so you can
+use it on a build server:
+
+```bash
+java -jar target/specloop.jar maintain . --test "./mvnw test" --check
+```
+
+`requirements <folder> --discard` puts a draft aside if you do not want it.
+
 ## Change a project
 
 The project must be a git repository with everything committed. Tell the program how to run its
@@ -228,12 +253,12 @@ java -jar target/specloop.jar eval --agent analyst --provider gemini
 ```
 
 This scores the analyst on the sample requests in [`evals/analyst`](evals/analyst): clear, vague and
-contradictory ones, among others. Two more need `--yes` or your answers, because they run tests:
+contradictory ones, and changes made by hand, among others. Two more need `--yes` or your answers, because they run tests:
 
 | `--agent` | What is scored |
 | --- | --- |
 | `reviewers` | Changes with planted bugs, and clean ones. A missed bug or a false alarm is a failure |
-| `build` | The whole flow, from approved requirements to a branch. Hidden tests decide |
+| `build` | The whole flow, from approved requirements to a branch, and a repair. Hidden tests decide |
 
 `--agent reviewers --single` uses one reviewer for everything, so that you can compare.
 
@@ -248,11 +273,12 @@ contradictory ones, among others. Two more need `--yes` or your answers, because
 | `requirements` | The requirements file, its ids, and the analyst |
 | `delivery` | The build: what comes next, and when the work is done. Start with `Build.java` |
 | `review` | The reviewers and the verifier |
+| `maintenance` | Finding out what no longer fits together |
 | `runs` | Saving each run, and reading it back |
 | `evals` | Scoring the agents |
 | `cli` | The commands |
 
-Walkthroughs: [stage 6](docs/stage-6.md), [stage 5](docs/stage-5.md), [stage 3](docs/stage-3.md), [stage 2](docs/stage-2.md), [stage 1](docs/stage-1.md)
+Walkthroughs: [stage 7](docs/stage-7.md), [stage 6](docs/stage-6.md), [stage 5](docs/stage-5.md), [stage 3](docs/stage-3.md), [stage 2](docs/stage-2.md), [stage 1](docs/stage-1.md)
 
 ## License
 

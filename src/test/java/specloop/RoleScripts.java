@@ -33,6 +33,7 @@ public final class RoleScripts {
     private final Deque<List<Function<List<Message>, ChatResponse>>> developers = new ArrayDeque<>();
     private final Deque<List<Function<List<Message>, ChatResponse>>> bugReviewers = new ArrayDeque<>();
     private final Deque<List<Function<List<Message>, ChatResponse>>> verifiers = new ArrayDeque<>();
+    private final Deque<List<Function<List<Message>, ChatResponse>>> analysts = new ArrayDeque<>();
     /** The instructions and the task of every agent, in order. */
     public final List<String> conversations = new ArrayList<>();
     public double dollarsPerCall;
@@ -61,6 +62,10 @@ public final class RoleScripts {
         verifiers.add(script);
     }
 
+    public void analyst(List<Function<List<Message>, ChatResponse>> script) {
+        analysts.add(script);
+    }
+
     public boolean asked(String text) {
         return conversations.stream().anyMatch(c -> c.contains(text));
     }
@@ -75,6 +80,8 @@ public final class RoleScripts {
                     c -> answer("Planned."));
         } else if (instructions.startsWith("You are a developer")) {
             script = developers.isEmpty() ? List.of(c -> answer("I did nothing.")) : developers.poll();
+        } else if (instructions.startsWith("You are an analyst")) {
+            script = analysts.poll();
         } else if (instructions.startsWith("You check what reviewers said")) {
             script = verifiers.poll();
         } else if (instructions.contains("where does this break") && !bugReviewers.isEmpty()) {

@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.Callable;
+import java.util.stream.Stream;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Mixin;
 import picocli.CommandLine.Option;
@@ -32,6 +33,9 @@ final class RequirementsCommand implements Callable<Integer> {
     @Option(names = "--undo", description = "Go back to the version of the draft before this one.")
     boolean undo;
 
+    @Option(names = "--discard", description = "Put the draft aside. What you approved stays as it is.")
+    boolean discard;
+
     @Mixin ModelOptions options;
 
     @Mixin LimitOptions limits;
@@ -51,9 +55,14 @@ final class RequirementsCommand implements Callable<Integer> {
     public Integer call() {
         try {
             var store = new Store(folder);
-            if (undo || show) {
-                if (undo && show || request != null) {
-                    throw new IllegalArgumentException("Use --undo and --show by themselves.");
+            if (undo || show || discard) {
+                if (Stream.of(undo, show, discard).filter(on -> on).count() > 1 || request != null) {
+                    throw new IllegalArgumentException("Use --undo, --show and --discard by themselves.");
+                }
+                if (discard) {
+                    store.discard();
+                    System.out.println("The draft is put aside.");
+                    return 0;
                 }
                 var before = store.draft().requirements();
                 if (undo) {

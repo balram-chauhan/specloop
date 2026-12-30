@@ -9,6 +9,9 @@ import java.util.List;
 /** The few git commands we need. Hooks are switched off, because they would run code. */
 public final class Git {
 
+    /** Who wrote the commits of the agents. */
+    public static final String AUTHOR = "specloop";
+
     private final Path folder;
 
     public Git(Path folder) {
@@ -50,7 +53,7 @@ public final class Git {
 
     /** Commits under the tool's own name, so that history shows who wrote the code. */
     public void commit(String message) {
-        run("-c", "user.name=specloop", "-c", "user.email=specloop@localhost",
+        run("-c", "user.name=" + AUTHOR, "-c", "user.email=specloop@localhost",
                 "commit", "--quiet", "--message", message);
     }
 }
