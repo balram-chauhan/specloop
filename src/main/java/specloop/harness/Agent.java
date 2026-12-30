@@ -1,5 +1,6 @@
 package specloop.harness;
 
+import java.util.Comparator;
 import java.util.List;
 import java.util.function.ToDoubleFunction;
 import java.util.stream.Stream;
@@ -48,6 +49,9 @@ public final class Agent {
 
         List<ToolCallback> watched = Stream.of(ToolCallbacks.from(tools.toArray()))
                 .<ToolCallback>map(tool -> new WatchedTool(tool, listener))
+                // Java lists methods in any order it likes. A continued run should send the same tools in
+                // the same order, or the provider cannot reuse what it has cached.
+                .sorted(Comparator.comparing(tool -> tool.getToolDefinition().name()))
                 .toList();
         var loop = ToolCallingAdvisor.builder()
                 .toolCallingManager(ToolCallingManager.builder()

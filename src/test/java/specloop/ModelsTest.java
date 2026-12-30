@@ -51,6 +51,16 @@ class ModelsTest {
         public String clock() {
             return "ten\no'clock";
         }
+
+        @Tool(name = "alarm", description = "Rings.", resultConverter = PlainText.class)
+        public String alarm() {
+            return "ring";
+        }
+
+        @Tool(name = "stopwatch", description = "Measures.", resultConverter = PlainText.class)
+        public String stopwatch() {
+            return "0";
+        }
     }
 
     Wire wire;
@@ -125,6 +135,8 @@ class ModelsTest {
         assertEquals("ten\no'clock", contents.get(2).at("/parts/0/functionResponse/response/result").asString());
         // Spring AI leaves out the ids of the results, so Gemini has to match them by their order.
         assertEquals(2, contents.get(2).at("/parts").size());
+        assertEquals(List.of("alarm", "clock", "stopwatch"), requests.getFirst()
+                .at("/tools/0/functionDeclarations").valueStream().map(t -> t.at("/name").asString()).toList());
         // Half the prompt from cache, and hidden reasoning counted as output.
         assertEquals(0.5 * 0.30 + 0.5 * 0.03 + 0.1 * 2.50, agent.spent(), 1e-9);
     }
