@@ -32,7 +32,8 @@ public final class Review {
 
             Read the code that a finding is about, and what calls it. If you can run the tests, write a \
             small test that would show the problem and run it. You work in a copy that is thrown away, so \
-            you may change anything there.
+            you may change anything there. If a finding says that a test proves too little, break the code in \
+            the way it describes and run the tests. If they still pass, the finding is right.
 
             CONFIRMED means that you have seen how it goes wrong, in the code or in a test. WRONG means that \
             you can say why it cannot happen, or that this change did not cause it. DUPLICATE means that an \
