@@ -25,7 +25,7 @@ class AnalystTasksTest {
     }
 
     static List<String> problems(AnalystTask task, String result) throws IOException {
-        String tool = task.request().isEmpty() ? "save_questions" : "save_requirements";
+        String tool = task.request().isEmpty() && !Files.exists(task.folder().resolve("change")) ? "save_questions" : "save_requirements";
         String input = Files.readString(task.folder().resolve(result));
         return AnalystEval.run(task, tools -> new Agent(
                 new ScriptedModel(List.of(c -> callTool(tool, input), c -> answer("Done"))), "x", tools,

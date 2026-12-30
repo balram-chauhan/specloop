@@ -15,6 +15,8 @@ import specloop.requirements.Draft;
  * <ul>
  *   <li>{@code request.txt}: what the person says. Empty means that they edited the draft themselves
  *   <li>{@code project/}: what is there already, if anything
+ *   <li>{@code change/}: for maintenance, files that a person changed by hand afterwards. Then there is
+ *       no request
  *   <li>{@code expect.txt}: what a good result has to meet, one rule on each line
  *   <li>{@code good.json} and {@code bad.json}: a result that meets the rules and one that does not, to
  *       check that the rules are sound
@@ -54,6 +56,7 @@ public record AnalystTask(String name, String request, Path folder, List<String>
             case "a question says" -> any(draft.questions(), what);
             case "technology says" -> any(draft.requirements().technology(), what);
             case "questions at most" -> draft.questions().size() <= Integer.parseInt(what);
+            case "points at most" -> points.size() <= Integer.parseInt(what);
             case "requirements at most" -> all.size() <= Integer.parseInt(what);
             case "keeps" -> points.stream().anyMatch(c -> c.id().equals(what));
             case "drops" -> points.stream().noneMatch(c -> c.id().equals(what));

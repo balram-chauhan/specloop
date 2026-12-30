@@ -1,0 +1,15 @@
+{
+  "requirements": [
+    {
+      "id": "REQ-001",
+      "title": "Greet a person",
+      "description": "",
+      "criteria": [
+        "\"java Greeter.java Ada\" prints \"Hello, Ada!\".",
+        "\"java Greeter.java Ada --loud\" prints \"HELLO, ADA!\"."
+      ]
+    }
+  ],
+  "assumptions": [],
+  "questions": []
+}

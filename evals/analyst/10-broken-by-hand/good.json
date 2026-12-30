@@ -1,0 +1,7 @@
+{
+  "requirements": [],
+  "assumptions": [],
+  "questions": [
+    "REQ-001.1 says 12 characters, but the code now accepts 8. Which is right?"
+  ]
+}

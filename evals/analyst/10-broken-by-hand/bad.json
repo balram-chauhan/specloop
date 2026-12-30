@@ -1,0 +1,15 @@
+{
+  "requirements": [
+    {
+      "id": "REQ-001",
+      "title": "Choose a password",
+      "description": "",
+      "criteria": [
+        "A password with fewer than 8 characters is refused with \"Too short\".",
+        "A password that is the same as the name is refused with \"Too easy\"."
+      ]
+    }
+  ],
+  "assumptions": [],
+  "questions": []
+}

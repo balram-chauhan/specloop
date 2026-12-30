@@ -72,7 +72,8 @@ public final class Build {
      * @param root the project
      * @param base the commit that the person has now. The change is everything after it
      * @param branch where the work ends up
-     * @param from a branch with earlier work to go on from, or null to start new
+     * @param from a branch with earlier work to go on from, or null to start new. If it is the base
+     *     itself, only what is broken there is repaired
      * @param comment what the person wants to have changed in the earlier work, or an empty text
      */
     public record Job(Path root, String base, String branch, String from, String comment) {}
@@ -80,6 +81,8 @@ public final class Build {
     public enum Status {
         /** The tests pass, every point has a test, and no confirmed problem is left. */
         READY,
+        /** A repair was asked for, but nothing is broken. */
+        NOTHING_TO_DO,
         /** Problems are left after all attempts. */
         PROBLEMS_LEFT,
         /** The person did not allow the tests to run. */
@@ -113,19 +116,24 @@ public final class Build {
         this.approver = approver;
     }
 
-    /** Checks that there is something to build. Changes nothing yet. */
-    public static Job prepare(Path project, String id, String from, String comment) throws IOException {
-        var store = new Store(project);
+    /** Agents only see what is committed, and need approved requirements. */
+    public static void checkReady(Store store) {
         var git = new Git(store.root());
         if (!git.run("status", "--porcelain", "--untracked-files=no").isEmpty()) {
             throw new IllegalArgumentException("This project has changes that are not committed, and the "
                     + "agents would not see them. Commit or stash them first.");
         }
-        var requirements = store.approved();
-        if (requirements.all().isEmpty()) {
+        if (store.approved().all().isEmpty()) {
             throw new IllegalArgumentException("There are no approved requirements. Write them with the "
                     + "requirements command, and then use approve.");
         }
+    }
+
+    /** Checks that there is something to build. Changes nothing yet. */
+    public static Job prepare(Path project, String id, String from, String comment) throws IOException {
+        var store = new Store(project);
+        var git = new Git(store.root());
+        checkReady(store);
         if (from != null && !WorkingCopy.exists(git, from)) {
             throw new IllegalArgumentException("There is no branch " + from + ".");
         }
@@ -133,7 +141,7 @@ public final class Build {
             throw new IllegalArgumentException("A comment needs earlier work to change. Name its branch with "
                     + "--from. For a small change to finished code, use the change command.");
         }
-        if (from == null && Coverage.of(store.root()).problems(requirements).isEmpty()) {
+        if (from == null && Coverage.of(store.root()).problems(store.approved()).isEmpty()) {
             throw new IllegalArgumentException("Every point of the requirements already has a test, so there is "
                     + "nothing to build.");
         }
@@ -198,6 +206,9 @@ public final class Build {
         for (int fixes = 0; ; fixes++) {
             var checks = check(copy, requirements);
             var problems = new ArrayList<>(checks.problems());
+            if (checks.allowed() && problems.isEmpty() && work.commit().equals(job.base())) {
+                return new Result(Status.NOTHING_TO_DO, problems, List.of(), "", fixes);
+            }
             if (checks.allowed() && problems.isEmpty()) {
                 // Only now, so that no agent spends time on what a plain program can find.
                 var subject = new Review.Subject(job.root(), copy, job.base(), work.commit(), requirements,
@@ -343,7 +354,7 @@ public final class Build {
     /** The person may have approved other requirements since the earlier work. */
     private static void bringUpToDate(Git git, Job job) {
         try {
-            git.run("-c", "user.name=specloop", "-c", "user.email=specloop@localhost",
+            git.run("-c", "user.name=" + Git.AUTHOR, "-c", "user.email=specloop@localhost",
                     "merge", "--quiet", "--no-edit", job.base());
         } catch (IllegalArgumentException e) {
             git.succeeds("merge", "--abort");

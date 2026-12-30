@@ -80,6 +80,10 @@ final class BuildCommand implements Callable<Integer> {
     }
 
     static void show(Build.Result result, Build.Job job, Steps steps) {
+        show(result, job.branch(), steps);
+    }
+
+    static void show(Build.Result result, String branch, Steps steps) {
         System.out.println("\n===== result =====\n\n" + result.report());
         list("Still wrong:", result.problems());
         list("Not serious or not certain. Please look at these yourself:",
@@ -87,6 +91,7 @@ final class BuildCommand implements Callable<Integer> {
         System.out.println("\n" + switch (result.status()) {
             case READY -> "Ready for you: the tests pass, every point has a test, and the reviewers found "
                     + "nothing that must still be fixed.";
+            case NOTHING_TO_DO -> "Nothing is broken.";
             case PROBLEMS_LEFT -> "NOT ready. The developer could not solve everything above.";
             case NOT_CHECKED -> "The tests were not run, so this work is NOT checked or reviewed.";
         });
@@ -100,7 +105,7 @@ final class BuildCommand implements Callable<Integer> {
                 Merge it:   git merge %1$s
                 Change it:  build <folder> --from %1$s "what to change" --test "..."
                 Discard:    git branch -D %1$s
-                """, job.branch());
+                """, branch);
     }
 
     static void list(String title, List<String> points) {

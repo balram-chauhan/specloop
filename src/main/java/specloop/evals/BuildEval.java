@@ -6,7 +6,9 @@ import java.nio.file.Path;
 import org.springframework.util.FileSystemUtils;
 import specloop.change.Git;
 import specloop.delivery.Build;
+import specloop.delivery.Coverage;
 import specloop.harness.AgentStoppedException;
+import specloop.requirements.Store;
 import specloop.runs.Steps;
 import specloop.tools.Approver;
 
@@ -32,7 +34,12 @@ public final class BuildEval {
             git.run("add", "--all");
             git.commit("Start");
 
-            Build.Job job = Build.prepare(project, "eval", null, "");
+            // If every point has a test already, the task is to repair something.
+            String head = git.run("rev-parse", "HEAD");
+            var requirements = new Store(project).approved();
+            Build.Job job = Coverage.of(project).problems(requirements).isEmpty()
+                    ? new Build.Job(project, head, "specloop/eval", head, "")
+                    : Build.prepare(project, "eval", null, "");
             Build.Result result;
             try {
                 result = new Build(steps, EvalRunner.JAVA + " Tests.java", EvalRunner.TIME_LIMIT, approver).run(job);
