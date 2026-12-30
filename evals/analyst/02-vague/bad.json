@@ -1,0 +1,16 @@
+{
+  "requirements": [
+    {
+      "title": "See who is on call",
+      "description": "Everyone can look it up.",
+      "criteria": [
+        "The website shows one name."
+      ]
+    }
+  ],
+  "remove": [],
+  "assumptions": [
+    "It is a website."
+  ],
+  "questions": []
+}

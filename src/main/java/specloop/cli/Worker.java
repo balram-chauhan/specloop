@@ -15,6 +15,8 @@ import specloop.harness.AgentListener;
 import specloop.harness.AgentStoppedException;
 import specloop.model.Models;
 import specloop.model.ScriptedModel;
+import specloop.requirements.AnalystRun;
+import specloop.requirements.Store;
 import specloop.runs.RunLog;
 import specloop.runs.Start;
 import specloop.tools.ReadTools;
@@ -52,7 +54,11 @@ final class Worker {
         if (calls != null) {
             System.out.println("The stand-in is part of this program, so there are no calls to show.");
         }
-        return start.command() == Start.Command.ASK ? ScriptedModel.askDemo() : ScriptedModel.changeDemo();
+        return switch (start.command()) {
+            case ASK -> ScriptedModel.askDemo();
+            case REQUIREMENTS -> ScriptedModel.requirementsDemo(start.task().isBlank());
+            case CHANGE, EVAL -> ScriptedModel.changeDemo();
+        };
     }
 
     /** @return the exit code of the program */
@@ -68,6 +74,7 @@ final class Worker {
             return switch (log.start().command()) {
                 case ASK -> ask(log, model, limits);
                 case CHANGE -> change(log, model, limits, yes);
+                case REQUIREMENTS -> requirements(log, model, limits);
                 case EVAL -> throw new IllegalArgumentException("Evals have their own command.");
             };
         } catch (IOException | RuntimeException e) {
@@ -110,6 +117,25 @@ final class Worker {
             offerToContinue(log);
         }
         return result.status() == ChangeResult.Status.PASSED ? 0 : 1;
+    }
+
+    private int requirements(RunLog log, ChatModel model, LimitOptions limits) throws IOException {
+        var store = new Store(Path.of(log.start().folder()));
+        // Part of the changes may be in the draft already when a run is continued, so show them all.
+        var before = log.messages().isEmpty() ? store.draft().requirements() : store.approved();
+        try {
+            String report = new AnalystRun(store).run(log.start().task(),
+                    tools -> agent(log, model, AnalystRun.INSTRUCTIONS, tools, limits));
+            log.end(true, report);
+            System.out.println("\n" + report);
+            RequirementsCommand.show(before, store.draft());
+            return 0;
+        } catch (AgentStoppedException e) {
+            log.end(false, e.getMessage());
+            System.err.println("\nThe analyst stopped before it was done. " + e.getMessage());
+            offerToContinue(log);
+            return 1;
+        }
     }
 
     private static Agent agent(RunLog log, ChatModel model, String instructions, List<?> tools,

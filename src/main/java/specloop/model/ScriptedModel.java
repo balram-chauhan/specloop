@@ -83,6 +83,21 @@ public final class ScriptedModel implements ChatModel {
                         listed the files and read the first one, which is how a real run begins.""")));
     }
 
+    /** Writes one fixed requirement, whatever was asked, or one question if it may only check. */
+    public static ScriptedModel requirementsDemo(boolean check) {
+        return new ScriptedModel(List.of(
+                conversation -> check
+                        ? callTool("save_questions", """
+                                {"questions":["This is where the analyst would ask about gaps."],"assumptions":[]}""")
+                        : callTool("save_requirements", """
+                                {"requirements":[{"title":"Say hello","description":"A demo by the stand-in.",\
+                                "criteria":["Entering Ada shows: Hello, Ada!","An empty name shows an error."]}],\
+                                "assumptions":["Names can have spaces."],"questions":["In which languages?"]}"""),
+                conversation -> answer("""
+                        This is the stand-in, not a real model, so it ignored your words. It shows the steps \
+                        of a real run.""")));
+    }
+
     /** Adds one file and runs the tests, whatever the task says. */
     public static ScriptedModel changeDemo() {
         return new ScriptedModel(List.of(

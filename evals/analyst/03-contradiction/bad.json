@@ -1,0 +1,17 @@
+{
+  "requirements": [
+    {
+      "title": "Add a note",
+      "description": "Stores a short text.",
+      "criteria": [
+        "After \"add Milk\", \"list\" shows \"Milk\".",
+        "A note is gone 30 days after it was added."
+      ]
+    }
+  ],
+  "remove": [],
+  "assumptions": [
+    "Deleting after 30 days wins over reading every note."
+  ],
+  "questions": []
+}

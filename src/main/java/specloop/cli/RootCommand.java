@@ -5,9 +5,9 @@ import picocli.CommandLine.Command;
 import picocli.CommandLine.Model.CommandSpec;
 import picocli.CommandLine.Spec;
 
-@Command(name = "specloop", mixinStandardHelpOptions = true, version = "0.3.0",
+@Command(name = "specloop", mixinStandardHelpOptions = true, version = "0.5.0",
         description = "Agents that help you build software.",
-        subcommands = {AskCommand.class, ChangeCommand.class, ResumeCommand.class, RunsCommand.class,
+        subcommands = {RequirementsCommand.class, ApproveCommand.class, AskCommand.class, ChangeCommand.class, ResumeCommand.class, RunsCommand.class,
                 EvalCommand.class})
 public final class RootCommand implements Runnable {
 

@@ -12,6 +12,8 @@ import specloop.tools.ToolException;
  */
 record WatchedTool(ToolCallback tool, AgentListener listener) implements ToolCallback {
 
+    static final String ERROR = "Error: ";
+
     @Override
     public ToolDefinition getToolDefinition() {
         return tool.getToolDefinition();
@@ -34,7 +36,7 @@ record WatchedTool(ToolCallback tool, AgentListener listener) implements ToolCal
         try {
             result = tool.call(input);
         } catch (RuntimeException e) {
-            result = "Error: " + explain(e);
+            result = ERROR + explain(e);
             failed = true;
         }
         listener.onToolResult(getToolDefinition().name(), input, result, failed);

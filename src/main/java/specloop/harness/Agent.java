@@ -88,6 +88,25 @@ public final class Agent {
                     .map(call -> new ToolResponseMessage.ToolResponse(call.id(), call.name(), INTERRUPTED))
                     .toList()).build(), 0);
         }
+        return converse();
+    }
+
+    /** Says one thing more, after an answer, and works on until there is a new one. */
+    public String reply(String message) {
+        transcript.add(new UserMessage(message), 0);
+        return converse();
+    }
+
+    /** Whether a tool was used without a problem, also before the run was continued. */
+    public boolean hasUsed(String tool) {
+        return transcript.messages().stream()
+                .flatMap(m -> m instanceof ToolResponseMessage results
+                        ? results.getResponses().stream() : Stream.empty())
+                .anyMatch(r -> r.name().equals(tool) && !r.responseData().startsWith(WatchedTool.ERROR)
+                        && !r.responseData().equals(INTERRUPTED));
+    }
+
+    private String converse() {
         try {
             // Passed as messages, because .user(task) would treat { and } in the text as a template.
             return text(client.prompt()

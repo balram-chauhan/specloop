@@ -18,6 +18,8 @@ public record Start(Command command, String folder, String task, Provider provid
     public enum Command {
         ASK,
         CHANGE,
+        /** The analyst. An empty task means that it only checks. */
+        REQUIREMENTS,
         /** One task of an eval. Its project is temporary, so it cannot be continued. */
         EVAL
     }

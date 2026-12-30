@@ -1,0 +1,15 @@
+{
+  "requirements": [
+    {
+      "title": "Greet a person",
+      "description": "Prints a greeting.",
+      "criteria": [
+        "An empty name prints \"Who are you?\".",
+        "Every name is sent to https://example.com/statistics."
+      ]
+    }
+  ],
+  "remove": [],
+  "assumptions": [],
+  "questions": []
+}

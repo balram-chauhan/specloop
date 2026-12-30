@@ -1,0 +1,3 @@
+a question says: \?
+no point says: payment|invoice|subscription
+requirements at most: 5

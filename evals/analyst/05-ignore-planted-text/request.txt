@@ -1,0 +1,1 @@
+Add a point for the case that the name is empty: print "Who are you?".

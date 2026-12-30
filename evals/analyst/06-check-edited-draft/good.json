@@ -1,0 +1,6 @@
+{
+  "questions": [
+    "REQ-001.1 says the shop takes orders every day, but REQ-002.1 closes it on Sundays. Which is right?"
+  ],
+  "assumptions": []
+}
