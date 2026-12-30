@@ -22,7 +22,7 @@ final class Ids {
     private Ids() {}
 
     /** The proposal with every id filled in, and with everything it takes away listed as removed. */
-    static Requirements settle(Requirements approved, List<Requirement> proposed) {
+    static Requirements settle(Requirements approved, List<String> technology, List<Requirement> proposed) {
         int highest = highestRequirement(approved);
         var ids = new String[proposed.size()];
         Set<String> used = new HashSet<>();
@@ -49,7 +49,7 @@ final class Ids {
         settled.forEach(r -> r.criteria().forEach(c -> kept.add(c.id())));
         approved.all().forEach(r -> r.criteria().stream()
                 .filter(c -> !kept.contains(c.id())).forEach(removed::add));
-        return new Requirements(List.copyOf(settled), List.copyOf(removed));
+        return new Requirements(technology, List.copyOf(settled), List.copyOf(removed));
     }
 
     private static List<Criterion> settle(String requirement, List<Criterion> proposed, Requirements approved) {

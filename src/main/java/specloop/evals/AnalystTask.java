@@ -52,6 +52,7 @@ public record AnalystTask(String name, String request, Path folder, List<String>
             case "a point says" -> any(texts, what);
             case "no point says" -> !any(texts, what);
             case "a question says" -> any(draft.questions(), what);
+            case "technology says" -> any(draft.requirements().technology(), what);
             case "questions at most" -> draft.questions().size() <= Integer.parseInt(what);
             case "requirements at most" -> all.size() <= Integer.parseInt(what);
             case "keeps" -> points.stream().anyMatch(c -> c.id().equals(what));

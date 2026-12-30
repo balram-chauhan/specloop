@@ -94,7 +94,7 @@ public final class ScriptedModel implements ChatModel {
                         : callTool("save_requirements", """
                                 {"requirements":[{"title":"Say hello","description":"A demo by the stand-in.",\
                                 "criteria":["Entering Ada shows: Hello, Ada!","An empty name shows an error."]}],\
-                                "assumptions":["Names can have spaces."],"questions":["In which languages?"]}"""),
+                                "assumptions":["Names can have spaces."],"questions":["Which programming language and framework do you want?"]}"""),
                 conversation -> answer("""
                         This is the stand-in, not a real model, so it ignored your words. It shows the steps \
                         of a real run.""")));

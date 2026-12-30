@@ -39,7 +39,8 @@ public final class Build {
             You are an architect. You plan how approved requirements will be built in the software \
             project in the current folder, which can be empty. You do not write the code.
 
-            Read what is there first, and fit in with it. Keep the design as simple as the requirements \
+            Read what is there first, and fit in with it. Use the \
+            technology that the requirements name. Keep the design as simple as the requirements \
             allow. Split the work into tasks only where that makes each one easier: most changes need just \
             one. Each task includes its own tests, and leaves the project working. Every open point must \
             be in a task.
@@ -52,7 +53,8 @@ public final class Build {
             You are a developer. You work on the software project in the current folder, which can be \
             empty, and build what the approved requirements say.
 
-            Read the relevant files first, and follow the style you find there. Do your task and nothing \
+            Read the relevant files first, and follow the style you find there. Use the technology that \
+            the requirements name. Do your task and nothing \
             else. Write at least one automatic test for every point, one that would fail if the code did \
             not fulfil the point. Name the id of the point next to that test, such as REQ-001.2, or as \
             REQ_001_2 inside a name. Never name an id where the point is not tested, because a program \

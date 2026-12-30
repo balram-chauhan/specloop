@@ -1,0 +1,17 @@
+{
+  "requirements": [
+    {
+      "title": "Count lines",
+      "description": "Prints how many lines a file has.",
+      "criteria": [
+        "\"python3 count.py notes.txt\" prints \"3 lines\" for a file with three lines.",
+        "A file that does not exist gives \"No such file\" and exit code 1."
+      ]
+    }
+  ],
+  "technology": [
+    "Python, without a framework"
+  ],
+  "assumptions": [],
+  "questions": []
+}

@@ -4,4 +4,5 @@ a point says: (exit|code|status).*\b2\b
 no point says: kelvin
 no point says: history|log ?file|graphical
 requirements at most: 4
-questions at most: 1
+a question says: language
+questions at most: 2
