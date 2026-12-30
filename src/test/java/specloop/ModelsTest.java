@@ -1,6 +1,7 @@
 package specloop;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -28,6 +29,7 @@ import specloop.harness.Transcript;
 import specloop.model.Models;
 import specloop.model.Pricing;
 import specloop.model.Provider;
+import specloop.model.Wire;
 import specloop.runs.Runs;
 import specloop.runs.Start;
 import specloop.tools.PlainText;
@@ -51,6 +53,7 @@ class ModelsTest {
         }
     }
 
+    Wire wire;
     HttpServer server;
     final List<JsonNode> requests = new ArrayList<>();
     final List<String> headers = new ArrayList<>();
@@ -91,7 +94,7 @@ class ModelsTest {
 
     Agent agent(Provider provider, Transcript transcript) {
         String name = provider.defaultModel();
-        return new Agent(new Models(settings).connect(provider, name), "Be brief.", List.of(new Clock()),
+        return new Agent(new Models(settings).connect(provider, name, wire), "Be brief.", List.of(new Clock()),
                 new Limits(5, 1, 2_000_000), usage -> Pricing.cost(Provider.GEMINI, "gemini-3.5-flash-lite", usage),
                 AgentListener.SILENT, transcript);
     }
@@ -170,7 +173,7 @@ class ModelsTest {
     void needsAKey() {
         var none = new Models(new MockEnvironment());
         for (var provider : List.of(Provider.GEMINI, Provider.OPENROUTER)) {
-            assertThrows(IllegalArgumentException.class, () -> none.connect(provider, "x"));
+            assertThrows(IllegalArgumentException.class, () -> none.connect(provider, "x", null));
         }
     }
 
@@ -245,5 +248,39 @@ class ModelsTest {
         responses.add(new Canned(529, "{\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Busy\"}}"));
         responses.add(new Canned(200, claude("end_turn", "[{\"type\":\"text\",\"text\":\"It is ten.\"}]")));
         assertEquals("It is ten.", agent(Provider.OPENROUTER).run("x"));
+    }
+
+    @Test
+    void showsExactlyWhatGoesOverTheWire() {
+        var busy = "{\"error\":{\"code\":429,\"message\":\"Too many\",\"status\":\"X\"}}";
+        showsTheCalls(Provider.GEMINI, List.of(new Canned(429, busy), new Canned(200, GEMINI_TOOL),
+                new Canned(200, GEMINI_ANSWER)));
+        showsTheCalls(Provider.OPENROUTER, List.of(new Canned(200, claude("tool_use", CLAUDE_CONTENT)),
+                new Canned(200, claude("end_turn", "[{\"type\":\"text\",\"text\":\"It is ten.\"}]"))));
+    }
+
+    void showsTheCalls(Provider provider, List<Canned> replies) {
+        var sent = new ArrayList<JsonNode>();
+        var received = new ArrayList<Canned>();
+        var all = new StringBuilder();
+        wire = new Wire() {
+            @Override
+            public void sent(String url, String body) {
+                sent.add(JSON.readTree(body));
+                all.append(url).append(body);
+            }
+
+            @Override
+            public void received(int status, String body) {
+                received.add(new Canned(status, body));
+            }
+        };
+        requests.clear();
+        responses.addAll(replies);
+        assertEquals("It is ten.", agent(provider).run("What time is it?"));
+        assertEquals(requests, sent);
+        assertEquals(replies, received);
+        assertTrue(all.toString().contains("Tells the time.")); // the tools are part of it
+        assertFalse(all.toString().contains("g-key") || all.toString().contains("o-key"));
     }
 }

@@ -1,5 +1,6 @@
 package specloop.cli;
 
+import java.nio.file.Files;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.Callable;
@@ -31,6 +32,10 @@ final class RunsCommand implements Callable<Integer> {
                 list(runs.all());
             } else {
                 runs.get(id).events().forEach(RunsCommand::show);
+                var calls = runs.find(id).resolve(CallFiles.FOLDER);
+                if (Files.isDirectory(calls)) {
+                    System.out.println("\nThe full requests and responses are in " + calls);
+                }
             }
             return 0;
         } catch (Exception e) {

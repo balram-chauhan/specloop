@@ -103,6 +103,19 @@ itself and leaves the result on a new branch. Your own files do not change until
 > program asks before each run, and hides environment variables that look like keys, but this is not
 > a sandbox. Use `--yes`, which skips the question, only in a container or a virtual machine.
 
+### See what the model is sent
+
+Add `--show-calls` to print the full request and response of every model call: the instructions, the
+conversation so far, the description of every tool, and the reply. It works with `ask`, `change`,
+`eval` and `resume`.
+
+```bash
+java -jar target/specloop.jar ask . "How does the loop end?" --provider gemini --show-calls
+```
+
+They are also saved as one file each, in the folder `calls` of the run. `runs` with the run's id shows
+where that is. Your key is not in them.
+
 ## Go on after a stop
 
 A run can stop because it reached a limit, the daily quota ran out, the connection failed, or you

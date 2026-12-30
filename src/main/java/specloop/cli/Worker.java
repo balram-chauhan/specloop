@@ -44,20 +44,26 @@ final class Worker {
     }
 
     /** Fails if the model cannot be used at all, such as when a key is missing. */
-    ChatModel connect(Start start) {
+    ChatModel connect(Start start, CallFiles calls) {
         ModelOptions.pricing(start.provider(), start.model());
         if (!start.demo()) {
-            return models.connect(start.provider(), start.model());
+            return models.connect(start.provider(), start.model(), calls);
+        }
+        if (calls != null) {
+            System.out.println("The stand-in is part of this program, so there are no calls to show.");
         }
         return start.command() == Start.Command.ASK ? ScriptedModel.askDemo() : ScriptedModel.changeDemo();
     }
 
     /** @return the exit code of the program */
-    int work(RunLog log, ChatModel model, LimitOptions limits, boolean yes) throws IOException {
+    int work(RunLog log, ChatModel model, CallFiles calls, LimitOptions limits, boolean yes) throws IOException {
         if (model instanceof ScriptedModel script) {
             script.skip(log.messages().stream().filter(AssistantMessage.class::isInstance).count());
         }
         System.out.println("Run " + log.id());
+        if (calls != null && !log.start().demo()) {
+            calls.saveIn(log.folder());
+        }
         try {
             return switch (log.start().command()) {
                 case ASK -> ask(log, model, limits);

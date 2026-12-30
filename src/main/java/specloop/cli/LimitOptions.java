@@ -24,6 +24,15 @@ final class LimitOptions {
     @Option(names = "--trace", description = "Also show everything the tools return.")
     boolean trace;
 
+    @Option(names = "--show-calls", description = "Print the full request and response of every model "
+            + "call, and save them with the run. Your key is left out.")
+    private boolean showCalls;
+
+    /** Null unless the person wants to see the calls. */
+    CallFiles calls() {
+        return showCalls ? new CallFiles(System.out) : null;
+    }
+
     Limits of(Provider provider) {
         if (maxContext != null && maxContext < MIN_CONTEXT) {
             throw new IllegalArgumentException("--max-context must be at least " + MIN_CONTEXT + ".");

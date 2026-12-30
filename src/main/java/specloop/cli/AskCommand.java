@@ -43,9 +43,10 @@ final class AskCommand implements Callable<Integer> {
             }
             var start = Start.simple(Start.Command.ASK, folder.toRealPath().toString(), question,
                     options.provider, options.model(), demo);
-            var model = worker.connect(start);
+            var calls = limits.calls();
+            var model = worker.connect(start, calls);
             try (var log = runs.create(runs.newId(), start)) {
-                return worker.work(log, model, limits, false);
+                return worker.work(log, model, calls, limits, false);
             }
         } catch (Exception e) {
             System.err.println(Problems.explain(e));

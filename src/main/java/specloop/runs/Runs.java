@@ -103,7 +103,8 @@ public class Runs {
         return runs;
     }
 
-    private Path find(String id) {
+    /** Where a run keeps its files. */
+    public Path find(String id) {
         // Only a plain name, never a path to somewhere else.
         if (!id.matches("[0-9-]+") || !Files.isDirectory(home.resolve(id))) {
             throw new IllegalArgumentException("There is no run " + id + ". See them all with: specloop runs");

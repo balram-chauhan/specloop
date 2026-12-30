@@ -57,7 +57,8 @@ final class EvalCommand implements Callable<Integer> {
             }
             limitOptions.of(options.provider);
             var pricing = ModelOptions.pricing(options.provider, options.model());
-            var model = models.connect(options.provider, options.model());
+            var calls = limitOptions.calls();
+            var model = models.connect(options.provider, options.model(), calls);
             var runner = new EvalRunner(new ConsoleApprover(new Scanner(System.in), System.out, yes));
 
             int solved = 0;
@@ -71,6 +72,9 @@ final class EvalCommand implements Callable<Integer> {
                     var start = Start.simple(Start.Command.EVAL, task.name(), task.task(), options.provider,
                             options.model(), false);
                     try (var log = runs.create(id, start)) {
+                        if (calls != null) {
+                            calls.saveIn(log.folder());
+                        }
                         var listener = limitOptions.trace
                                 ? AgentListener.both(log, new Progress(System.out, true)) : log;
                         score = runner.run(task, tools -> new Agent(model, ChangeRun.INSTRUCTIONS, tools,

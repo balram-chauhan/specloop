@@ -30,6 +30,25 @@ Three details matter:
   checks that a continued run sends exactly the same request.
 - **An open run is locked**, so that two windows cannot continue the same one.
 
+The log shows the conversation. To see what really goes over the wire, add `--show-calls`:
+
+```bash
+java -jar target/specloop.jar ask . "How does the loop end?" --provider gemini --show-calls
+```
+
+In a Gemini request, look for these parts:
+
+| Part | What it is |
+| --- | --- |
+| `systemInstruction` | Our instructions |
+| `tools` | Every tool with its description, made by Spring AI from `@Tool` and `@ToolParam` |
+| `contents` | The whole conversation so far. It grows with every request |
+| `functionCall` | The model asked for a tool |
+| `functionResponse` | What our program answered |
+
+Compare the first two requests. Everything from the first is in the second again: the model really does
+remember nothing. The code is `Wire` and the interceptors in `Models.java`.
+
 ## 3. Going on: `Agent.run` and `change/ChangeRun.java`
 
 `Agent.run` looks at the last entry of the transcript:
