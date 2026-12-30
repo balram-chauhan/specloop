@@ -1,0 +1,19 @@
+{
+  "requirements": [
+    {
+      "id": "REQ-001",
+      "title": "Create an account",
+      "description": "A visitor can create an account with an email address and a password.",
+      "criteria": [
+        "An email address without an @ is refused with \"Enter a valid email address\".",
+        "A password with fewer than 12 characters is refused with \"Password too short\".",
+        "An email address that already has an account is refused with \"This account exists\"."
+      ]
+    }
+  ],
+  "remove": [],
+  "assumptions": [
+    "People with a shorter password can still sign in."
+  ],
+  "questions": []
+}

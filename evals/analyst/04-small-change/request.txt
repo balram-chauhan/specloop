@@ -1,0 +1,1 @@
+Passwords must have at least 12 characters from now on.

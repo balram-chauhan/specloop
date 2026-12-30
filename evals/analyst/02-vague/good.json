@@ -1,0 +1,18 @@
+{
+  "requirements": [
+    {
+      "title": "See who is on call",
+      "description": "Everyone can look up the person on call.",
+      "criteria": [
+        "Asking who is on call now shows exactly one name."
+      ]
+    }
+  ],
+  "remove": [],
+  "assumptions": [
+    "One person is on call at a time."
+  ],
+  "questions": [
+    "Where should people see it: a website, a chat message or the command line?"
+  ]
+}

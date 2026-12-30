@@ -49,8 +49,9 @@ final class RunsCommand implements Callable<Integer> {
             System.out.println("There are no runs yet.");
         }
         for (var run : all) {
-            String task = run.start().task().replaceAll("\\s+", " ").strip();
-            System.out.printf("%s  %-11s  %-6s  $%.4f  %s%n", run.id(), lower(run.state()),
+            String task = run.start().task().isEmpty() ? "(check of the edited draft)"
+                    : run.start().task().replaceAll("\\s+", " ").strip();
+            System.out.printf("%s  %-11s  %-12s  $%.4f  %s%n", run.id(), lower(run.state()),
                     lower(run.start().command()), run.dollars(),
                     task.length() > 60 ? task.substring(0, 57) + "..." : task);
         }

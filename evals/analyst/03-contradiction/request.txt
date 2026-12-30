@@ -1,0 +1,3 @@
+A notes program for the command line. "add TEXT" stores a note and "list" shows them all. Notes are
+deleted for good 30 days after they were added. A user must always be able to read every note they
+have ever added.

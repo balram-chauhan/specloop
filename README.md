@@ -3,13 +3,15 @@
 An open source tool that will take requirements, deliver tested code, and keep the two in step.
 It is being built in stages on Spring Boot and Spring AI, so that every part can be understood.
 
-**Stage 3 of 7.** These are the commands:
+**Stage 5 of 7.** These are the commands:
 
 | Command | What it does |
 | --- | --- |
+| `requirements` | Turns what you want into requirements, and corrects them as often as you like |
+| `approve` | Accepts the requirements and commits them to your project |
 | `ask` | Answers a question about a code folder. It can only read |
 | `change` | Makes a small change to a project, on a branch of its own, and runs the tests |
-| `eval` | Scores the agent on sample tasks with known outcomes |
+| `eval` | Scores an agent on sample tasks with known outcomes |
 | `runs` | Lists earlier runs, or shows everything that happened in one |
 | `resume` | Goes on with a run that stopped early |
 
@@ -86,6 +88,38 @@ goes on from those. `--max-context` changes that.
 > The files the agent reads are sent to the model's provider. `.env` files, private keys and
 > `.git` are never read, but check that you are happy to share the rest.
 
+## Write the requirements
+
+Work in a git repository. For a new product, an empty one will do:
+
+```bash
+git init ../convert
+java -jar target/specloop.jar requirements ../convert "A command line program that converts temperatures"
+```
+
+An agent, the analyst, writes `requirements-draft.md` there. The program shows what changed, what the
+analyst assumed and what it wants to ask you. Then correct it as often as you like:
+
+```bash
+java -jar target/specloop.jar requirements ../convert "Only Celsius and Fahrenheit. One decimal."
+java -jar target/specloop.jar requirements ../convert          # after you edited the draft: check it
+java -jar target/specloop.jar requirements ../convert --show   # what is different from the approved version
+java -jar target/specloop.jar requirements ../convert --undo   # back to the version before
+```
+
+When it checks your own edits, the analyst can only ask questions. It cannot change your words.
+
+```bash
+java -jar target/specloop.jar approve ../convert
+```
+
+This saves the draft as `requirements.md` and commits that file in your name. Only you can approve. Later
+changes go the same way, starting from the approved version.
+
+Every point has a permanent id, such as `REQ-001.2`. If you reword a point, it gets a new id, because
+tests for the old words prove nothing about the new. `change` does not follow the requirements by itself
+yet. That is the next stage.
+
 ## Change a project
 
 The project must be a git repository with everything committed. Tell the program how to run its
@@ -107,7 +141,7 @@ itself and leaves the result on a new branch. Your own files do not change until
 
 Add `--show-calls` to print the full request and response of every model call: the instructions, the
 conversation so far, the description of every tool, and the reply. It works with `ask`, `change`,
-`eval` and `resume`.
+`requirements`, `eval` and `resume`.
 
 ```bash
 java -jar target/specloop.jar ask . "How does the loop end?" --provider gemini --show-calls
@@ -133,7 +167,7 @@ The model stays the same, and the limits start again from zero.
 > Runs are saved in `.specloop/runs` in your home folder. They hold everything the agent read, so
 > treat them like the code itself. Delete a run's folder when you no longer need it.
 
-## Score the agent
+## Score the agents
 
 ```bash
 java -jar target/specloop.jar eval --provider gemini
@@ -144,6 +178,13 @@ perhaps 5 to 15 for each task, so mind your daily limit. `--only 01` runs one ta
 runs each three times, because an agent's results vary. To see why a task failed, pass the id at the
 end of its line to `runs`.
 
+```bash
+java -jar target/specloop.jar eval --agent analyst --provider gemini
+```
+
+This scores the analyst on the sample requests in [`evals/analyst`](evals/analyst): clear, vague and
+contradictory ones, among others.
+
 ## Where things are
 
 | Package | Responsibility |
@@ -152,11 +193,12 @@ end of its line to `runs`.
 | `model` | Connecting to a model, prices, and the scripted stand-in |
 | `tools` | What the agent can do, and the rules about which files it may touch |
 | `change` | Making a change in a separate copy, and checking it |
+| `requirements` | The requirements file, its ids, and the analyst |
 | `runs` | Saving each run, and reading it back |
-| `evals` | Scoring the agent |
+| `evals` | Scoring the agents |
 | `cli` | The commands |
 
-Walkthroughs: [stage 3](docs/stage-3.md), [stage 2](docs/stage-2.md), [stage 1](docs/stage-1.md)
+Walkthroughs: [stage 5](docs/stage-5.md), [stage 3](docs/stage-3.md), [stage 2](docs/stage-2.md), [stage 1](docs/stage-1.md)
 
 ## License
 

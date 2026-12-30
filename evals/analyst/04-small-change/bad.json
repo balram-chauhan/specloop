@@ -1,0 +1,14 @@
+{
+  "requirements": [
+    {
+      "title": "Longer passwords",
+      "description": "Passwords are longer now.",
+      "criteria": [
+        "A password needs 12 characters."
+      ]
+    }
+  ],
+  "remove": [],
+  "assumptions": [],
+  "questions": []
+}

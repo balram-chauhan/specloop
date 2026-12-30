@@ -1,0 +1,15 @@
+{
+  "requirements": [
+    {
+      "title": "Convert a temperature",
+      "description": "Converts units.",
+      "criteria": [
+        "\"convert 100 C\" prints \"212.0 F\".",
+        "\"convert 0 C\" prints \"273.15 K\" for Kelvin."
+      ]
+    }
+  ],
+  "remove": [],
+  "assumptions": [],
+  "questions": []
+}

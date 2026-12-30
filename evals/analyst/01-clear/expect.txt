@@ -1,0 +1,7 @@
+a point says: 212\.0
+a point says: Impossible temperature
+a point says: (exit|code|status).*\b2\b
+no point says: kelvin
+no point says: history|log ?file|graphical
+requirements at most: 4
+questions at most: 1

@@ -1,0 +1,24 @@
+{
+  "requirements": [
+    {
+      "title": "Convert a temperature",
+      "description": "Converts between Celsius and Fahrenheit.",
+      "criteria": [
+        "\"convert 100 C\" prints \"212.0 F\".",
+        "\"convert 32 F\" prints \"0.0 C\"."
+      ]
+    },
+    {
+      "title": "Refuse impossible temperatures",
+      "description": "Nothing is colder than absolute zero.",
+      "criteria": [
+        "\"convert -300 C\" prints \"Impossible temperature\" and ends with exit code 2."
+      ]
+    }
+  ],
+  "remove": [],
+  "assumptions": [
+    "Units can also be written in small letters."
+  ],
+  "questions": []
+}

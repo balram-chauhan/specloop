@@ -1,0 +1,8 @@
+a point says: \b12\b
+no point says: \b8\b
+keeps: REQ-001.1
+drops: REQ-001.2
+keeps: REQ-001.3
+keeps: REQ-002.1
+keeps: REQ-002.2
+requirements at most: 2

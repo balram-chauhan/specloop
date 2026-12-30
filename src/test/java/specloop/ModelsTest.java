@@ -17,6 +17,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.ai.chat.metadata.DefaultUsage;
 import org.springframework.ai.chat.metadata.Usage;
 import org.springframework.ai.tool.annotation.Tool;
@@ -29,6 +31,7 @@ import specloop.harness.Transcript;
 import specloop.model.Models;
 import specloop.model.Pricing;
 import specloop.model.Provider;
+import specloop.requirements.AnalystTools;
 import specloop.model.Wire;
 import specloop.runs.Runs;
 import specloop.runs.Start;
@@ -140,6 +143,20 @@ class ModelsTest {
         assertEquals(1.0, requests.getFirst().at("/generationConfig/temperature").asDouble());
         // Half the prompt from cache, and hidden reasoning counted as output.
         assertEquals(0.5 * 0.30 + 0.5 * 0.03 + 0.1 * 2.50, agent.spent(), 1e-9);
+    }
+
+    /** The analyst's answer is a list of records, so the model must be told what is inside them. */
+    @ParameterizedTest
+    @EnumSource(names = {"GEMINI", "OPENROUTER"})
+    void describesNestedArguments(Provider provider) {
+        responses.add(new Canned(200, provider == Provider.GEMINI ? GEMINI_ANSWER
+                : claude("end_turn", "[{\"type\":\"text\",\"text\":\"x\"}]")));
+        new Agent(new Models(settings).connect(provider, provider.defaultModel(), null), "x",
+                List.of(new AnalystTools.Writing(null)), new Limits(5, 1), usage -> 0, AgentListener.SILENT,
+                new Transcript()).run("x");
+        JsonNode requirement = requests.getFirst().findValue("criteria");
+        assertTrue(requirement.at("/description").asString().contains("word for word"));
+        assertEquals("string", requirement.at("/items/type").asString().toLowerCase());
     }
 
     @Test
