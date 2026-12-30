@@ -234,6 +234,7 @@ final class Worker {
     }
 
     private static void offerToContinue(RunLog log) {
-        System.err.println("\nGo on from here with: java -jar target/specloop.jar resume " + log.id());
+        System.err.println("\nGo on from here with: "
+                + System.getProperty("specloop.command", "java -jar target/specloop.jar") + " resume " + log.id());
     }
 }

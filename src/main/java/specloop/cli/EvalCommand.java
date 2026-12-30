@@ -1,6 +1,7 @@
 package specloop.cli;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Scanner;
@@ -86,6 +87,10 @@ final class EvalCommand implements Callable<Integer> {
         try {
             if (tasks == null) {
                 tasks = Path.of("evals", role == Role.developer ? "" : role.name());
+            }
+            if (!Files.isDirectory(tasks)) {
+                throw new IllegalArgumentException("There is no folder " + tasks + ". The sample tasks come with the "
+                        + "source code of specloop, so run this in a copy of it, or use --tasks.");
             }
             List<Task> chosen = load().stream().filter(task -> task.name().contains(only)).toList();
             if (chosen.isEmpty()) {
