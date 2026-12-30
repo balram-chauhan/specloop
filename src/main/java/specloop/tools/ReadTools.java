@@ -53,7 +53,9 @@ public final class ReadTools {
     public String readFile(
             @ToolParam(description = "Relative to the project.") String path,
             @ToolParam(required = false, description = "First line to show. Default: 1.")
-            Integer startLine) {
+            Integer startLine,
+            @ToolParam(required = false, description = "Last line to show. Default: as many as fit.")
+            Integer endLine) {
         var file = workspace.resolve(Arguments.required("path", path));
         String name = workspace.display(file);
         if (!Files.isRegularFile(file)) {
@@ -67,7 +69,11 @@ public final class ReadTools {
         if (start < 1 || start > lines.size()) {
             throw new ToolException(name + " has lines 1 to " + lines.size() + ".");
         }
-        int end = Math.min(lines.size(), start - 1 + MAX_LINES);
+        if (endLine != null && endLine < start) {
+            throw new ToolException("endLine must not be before startLine, which is " + start + ".");
+        }
+        int wanted = endLine == null ? lines.size() : Math.min(lines.size(), endLine);
+        int end = Math.min(wanted, start - 1 + MAX_LINES);
         var text = new StringBuilder();
         for (int number = start; number <= end; number++) {
             text.append(number).append(": ")
