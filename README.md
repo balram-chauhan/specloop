@@ -110,6 +110,10 @@ java -jar target/specloop.jar requirements ../convert --show   # what is differe
 java -jar target/specloop.jar requirements ../convert --undo   # back to the version before
 ```
 
+In a new project, the analyst asks which language and framework you want. Your answer, such as
+`requirements ../convert "Python, no framework"`, goes under "Technology" in the draft, and you approve it with
+the rest. Choose the `--test` command of `build` to match.
+
 When it checks your own edits, the analyst can only ask questions. It cannot change your words.
 
 ```bash

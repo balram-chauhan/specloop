@@ -3,6 +3,7 @@ package specloop.requirements;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Stream;
 import org.springframework.ai.tool.annotation.Tool;
 import org.springframework.ai.tool.annotation.ToolParam;
 import specloop.tools.PlainText;
@@ -13,6 +14,9 @@ import specloop.tools.ToolException;
  * the arguments have a fixed form, we check them, and the model hears at once what was wrong.
  */
 public final class AnalystTools {
+
+    static final String TECHNOLOGY_QUESTION =
+            "Which programming language should this be built in, and with which framework, if any?";
 
     private AnalystTools() {}
 
@@ -43,6 +47,9 @@ public final class AnalystTools {
                 @ToolParam(description = "The requirements to add or change.") List<Proposed> requirements,
                 @ToolParam(required = false, description = "Ids of requirements to remove completely.")
                 List<String> remove,
+                @ToolParam(required = false, description = "What to build it with, such as the language and the "
+                        + "framework, if the person said so. Replaces the earlier list. Leave it out to keep that.")
+                List<String> technology,
                 @ToolParam(description = "What you decided yourself because the request left it open. "
                         + "Replaces the earlier list.")
                 List<String> assumptions,
@@ -72,7 +79,9 @@ public final class AnalystTools {
                     throw new ToolException(old.id() + " is both changed and removed, or changed twice.");
                 }
             }
-            write(store, new Draft(Ids.settle(store.approved(), all), texts(assumptions), texts(questions)));
+            var chosen = technology == null ? draft.requirements().technology() : texts(technology);
+            write(store, new Draft(Ids.settle(store.approved(), chosen, all), texts(assumptions),
+                    withTechnology(texts(questions), chosen, store)));
             return "Saved. The draft is now:\n\n" + Markdown.write(read(store));
         }
 
@@ -123,7 +132,9 @@ public final class AnalystTools {
                 List<String> questions,
                 @ToolParam(description = "Assumptions that still hold. Replaces the earlier list.")
                 List<String> assumptions) {
-            write(store, new Draft(read(store).requirements(), texts(assumptions), texts(questions)));
+            var requirements = read(store).requirements();
+            write(store, new Draft(requirements, texts(assumptions),
+                    withTechnology(texts(questions), requirements.technology(), store)));
             return "Saved.";
         }
     }
@@ -143,6 +154,15 @@ public final class AnalystTools {
         } catch (IOException e) {
             throw new ToolException("The draft could not be saved: " + e.getMessage());
         }
+    }
+
+    /** The analyst is told to ask this. If it forgets, the person should still get the question. */
+    private static List<String> withTechnology(List<String> questions, List<String> chosen, Store store) {
+        if (!chosen.isEmpty() || !store.isNewProject()
+                || questions.stream().anyMatch(q -> q.toLowerCase().contains("language"))) {
+            return questions;
+        }
+        return Stream.concat(Stream.of(TECHNOLOGY_QUESTION), questions.stream()).toList();
     }
 
     private static List<String> texts(List<String> points) {

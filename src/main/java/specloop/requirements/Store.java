@@ -64,7 +64,14 @@ public final class Store {
             return new Draft(approved, List.of(), List.of());
         }
         var draft = Markdown.read(Files.readString(root.resolve(DRAFT)), DRAFT);
-        return new Draft(Ids.settle(approved, draft.requirements().all()), draft.assumptions(), draft.questions());
+        return new Draft(Ids.settle(approved, draft.requirements().technology(),
+                draft.requirements().all()), draft.assumptions(), draft.questions());
+    }
+
+    /** Whether there is nothing here yet that shows what the product is built with. */
+    public boolean isNewProject() {
+        return git.run("ls-files", "--cached", "--others", "--exclude-standard").lines().allMatch(name ->
+                name.equals(APPROVED) || name.equals(DRAFT) || name.matches("(?i)(readme|licen[sc]e|\\.git)[^/]*"));
     }
 
     public boolean hasDraft() {

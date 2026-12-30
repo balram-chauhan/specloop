@@ -1,0 +1,2 @@
+A Python script without any framework that prints the number of lines in a text file. "python3 count.py
+notes.txt" prints "3 lines". A file that does not exist gives "No such file" and exit code 1.

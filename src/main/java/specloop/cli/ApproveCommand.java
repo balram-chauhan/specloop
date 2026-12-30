@@ -28,6 +28,9 @@ final class ApproveCommand implements Callable<Integer> {
             var draft = store.draft();
             store.check(draft);
             System.out.println("You are about to approve:\n\n" + Changes.between(store.approved(), draft.requirements()));
+            if (draft.requirements().technology().isEmpty() && store.isNewProject()) {
+                System.out.println("No language is chosen, so the agents that build this will pick one.\n");
+            }
             RequirementsCommand.list("These questions are still open:", draft.questions());
             RequirementsCommand.list("You also accept these assumptions:", draft.assumptions());
             if (!yes) {

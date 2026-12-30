@@ -11,6 +11,13 @@ public final class Changes {
     /** Empty if nothing changed. A plus is new, a minus is gone. */
     public static String between(Requirements before, Requirements after) {
         var out = new StringBuilder();
+        if (!before.technology().equals(after.technology())) {
+            out.append("  Technology\n");
+            before.technology().stream().filter(t -> !after.technology().contains(t))
+                    .forEach(t -> out.append("    - ").append(t).append('\n'));
+            after.technology().stream().filter(t -> !before.technology().contains(t))
+                    .forEach(t -> out.append("    + ").append(t).append('\n'));
+        }
         for (var now : after.all()) {
             var was = before.find(now.id());
             if (was == null) {

@@ -1,0 +1,6 @@
+technology says: python
+a point says: 3 lines
+a point says: No such file
+no point says: python (version|3\.)
+requirements at most: 2
+questions at most: 1

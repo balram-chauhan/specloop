@@ -197,6 +197,30 @@ class RequirementsTest {
     }
 
     @Test
+    void aNewProjectNeedsALanguage() throws IOException {
+        String some = """
+                {"requirements":[{"title":"A","description":"","criteria":["x"]}],"assumptions":[],"questions":[]}""";
+        analyst("Say hi", save(some), c -> answer("Done"));
+        assertTrue(store.draft().questions().getFirst().contains("language"));
+
+        analyst("In Python", save("""
+                {"requirements":[],"technology":["Python"],"assumptions":[],"questions":[]}"""), c -> answer("Done"));
+        assertEquals(List.of(), store.draft().questions());
+        assertEquals("  Technology\n    + Python\n", Changes.between(new Requirements(List.of(),
+                store.draft().requirements().all(), List.of()), store.draft().requirements()));
+        store.approve();
+        assertTrue(approved().contains("## Technology\n\n- Python\n"));
+
+        // Later requests keep it, and code that is there already answers the question.
+        analyst("More", save(some.replace("\"A\"", "\"B\"")), c -> answer("Done"));
+        assertEquals(List.of("Python"), store.draft().requirements().technology());
+        approve(FIRST);
+        Files.writeString(project.resolve("main.py"), "");
+        analyst("Say hi", save(some), c -> answer("Done"));
+        assertEquals(List.of(), store.draft().questions());
+    }
+
+    @Test
     void theAnalystHearsWhatWasWrong() throws IOException {
         analyst("Say hi", save("""
                 {"requirements":[{"id":"REQ-009","title":"A","description":"","criteria":["x"]}],"assumptions":[],

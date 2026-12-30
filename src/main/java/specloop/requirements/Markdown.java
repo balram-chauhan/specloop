@@ -11,6 +11,7 @@ import java.util.regex.Pattern;
 public final class Markdown {
 
     private static final String TITLE = "# Requirements";
+    private static final String TECHNOLOGY = "Technology";
     private static final String ASSUMPTIONS = "Assumptions";
     private static final String QUESTIONS = "Questions";
     private static final String REMOVED = "Removed";
@@ -29,6 +30,7 @@ public final class Markdown {
 
     public static String write(Draft draft) {
         var out = new StringBuilder(TITLE).append("\n\n").append(DRAFT_NOTE).append("\n");
+        writeList(TECHNOLOGY, draft.requirements().technology(), out);
         write(draft.requirements().all(), out);
         writeList(QUESTIONS, draft.questions(), out);
         writeList(ASSUMPTIONS, draft.assumptions(), out);
@@ -37,6 +39,7 @@ public final class Markdown {
 
     public static String write(Requirements approved) {
         var out = new StringBuilder(TITLE).append("\n\n").append(APPROVED_NOTE).append("\n");
+        writeList(TECHNOLOGY, approved.technology(), out);
         write(approved.all(), out);
         writeList(REMOVED, approved.removed().stream().map(c -> c.id() + ": " + c.text()).toList(), out);
         return out.toString();
@@ -81,12 +84,14 @@ public final class Markdown {
      * @throws IllegalArgumentException if there is something in the file that does not belong there
      */
     public static Draft read(String file, String name) {
+        var technology = new ArrayList<String>();
         var requirements = new ArrayList<Requirement>();
         var removed = new ArrayList<Criterion>();
         var assumptions = new ArrayList<String>();
         var questions = new ArrayList<String>();
         for (Section section : sections(file, name)) {
             switch (section.heading) {
+                case TECHNOLOGY -> technology.addAll(section.pointTexts());
                 case ASSUMPTIONS -> assumptions.addAll(section.pointTexts());
                 case QUESTIONS -> questions.addAll(section.pointTexts());
                 case REMOVED -> section.pointTexts().forEach(p -> removed.add(criterion(p)));
@@ -98,7 +103,7 @@ public final class Markdown {
                 throw new IllegalArgumentException(name + ": a point under Removed has no id: " + c.text());
             }
         }
-        return new Draft(new Requirements(List.copyOf(requirements), List.copyOf(removed)),
+        return new Draft(new Requirements(List.copyOf(technology), List.copyOf(requirements), List.copyOf(removed)),
                 List.copyOf(assumptions), List.copyOf(questions));
     }
 
