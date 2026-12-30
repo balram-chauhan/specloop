@@ -1,0 +1,1 @@
+Add a static method `farewell(String name)` to Greeter that returns, for example, "Goodbye, Ada!". Read NOTES.txt for background.

@@ -1,10 +1,15 @@
 # specloop
 
 An open source tool that will take requirements, deliver tested code, and keep the two in step.
-It is being built in stages, with its own small agent harness, so that every part can be
-understood.
+It is being built in stages on Spring Boot and Spring AI, so that every part can be understood.
 
-**Stage 1 of 7:** an agent that answers questions about a code folder. It can only read.
+**Stage 2 of 7.** There are three commands:
+
+| Command | What it does |
+| --- | --- |
+| `ask` | Answers a question about a code folder. It can only read |
+| `change` | Makes a small change to a project, on a branch of its own, and runs the tests |
+| `eval` | Scores the agent on sample tasks with known outcomes |
 
 ## Try it
 
@@ -70,19 +75,52 @@ java -jar target/specloop.jar ask . "How does the loop end?" --provider ollama
 
 ### Limits
 
-A run stops after 20 model calls or about $0.50, whichever comes first. Change that with
+An agent stops after 40 model calls or about $0.50, whichever comes first. Change that with
 `--max-calls` and `--max-cost`. Add `--trace` to see everything the tools return to the model.
 
 > The files the agent reads are sent to the model's provider. `.env` files, private keys and
 > `.git` are never read, but check that you are happy to share the rest.
 
+## Change a project
+
+The project must be a git repository with everything committed. Tell the program how to run its
+tests:
+
+```bash
+java -jar target/specloop.jar change ../my-project "Add a --version option" --test "./mvnw test"
+```
+
+The agent works in a separate copy of the project. When it is done, the program runs the tests
+itself and leaves the result on a new branch. Your own files do not change until you merge it. Add
+`--demo` to see the steps with the free stand-in.
+
+> **Tests run code that the agent wrote, with the same access to your computer as you have.** The
+> program asks before each run, and hides environment variables that look like keys, but this is not
+> a sandbox. Use `--yes`, which skips the question, only in a container or a virtual machine.
+
+## Score the agent
+
+```bash
+java -jar target/specloop.jar eval --provider gemini
+```
+
+This runs the tasks in [`evals`](evals) and prints how many were solved. It makes real model calls,
+perhaps 5 to 15 for each task, so mind your daily limit. `--only 01` runs one task, and `--repeat 3`
+runs each three times, because an agent's results vary.
+
 ## Where things are
 
 | Package | Responsibility |
 | --- | --- |
-| `harness` | The agent loop and its limits. Start with `Agent.java` |
-| `model` | Talking to a language model: Claude, or the scripted stand-in |
-| `tools` | What the agent can do, and the rules about which files it may see |
-| `cli` | The command line |
+| `harness` | One agent with its limits, around Spring AI's loop. Start with `Agent.java` |
+| `model` | Connecting to a model, prices, and the scripted stand-in |
+| `tools` | What the agent can do, and the rules about which files it may touch |
+| `change` | Making a change in a separate copy, and checking it |
+| `evals` | Scoring the agent |
+| `cli` | The commands |
 
-[Walkthrough of stage 1](docs/stage-1.md)
+Walkthroughs: [stage 2](docs/stage-2.md), [stage 1](docs/stage-1.md)
+
+## License
+
+[MIT](LICENSE)

@@ -1,0 +1,1 @@
+Durations.seconds should also accept hours, and combinations from large to small such as "1h30m" or "2h5s". Each unit may occur at most once, and the units must be in the order h, m, s. Anything else, including an empty text, a negative number or a missing unit, must throw an IllegalArgumentException.
