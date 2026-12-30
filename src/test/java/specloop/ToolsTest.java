@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -37,7 +38,7 @@ class ToolsTest {
     void setUp() throws IOException {
         var workspace = new Workspace(project);
         read = new ReadTools(workspace);
-        edit = new EditTools(workspace);
+        edit = new EditTools(workspace, List.of(), file -> {});
         Files.createDirectories(project.resolve("src"));
         Files.writeString(project.resolve("src/App.java"), APP);
         Files.write(project.resolve("logo.png"), new byte[] {(byte) 0x89, 'P', (byte) 0xff, 0});

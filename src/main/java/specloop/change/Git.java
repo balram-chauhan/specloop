@@ -38,6 +38,16 @@ public final class Git {
         }
     }
 
+    /** For questions, and for clean-up that may have nothing to do. */
+    public boolean succeeds(String... arguments) {
+        try {
+            run(arguments);
+            return true;
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+    }
+
     /** Commits under the tool's own name, so that history shows who wrote the code. */
     public void commit(String message) {
         run("-c", "user.name=specloop", "-c", "user.email=specloop@localhost",

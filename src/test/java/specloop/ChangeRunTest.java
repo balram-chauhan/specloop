@@ -1,6 +1,7 @@
 package specloop;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -11,6 +12,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
 import org.junit.jupiter.api.BeforeEach;
@@ -27,6 +29,7 @@ import specloop.change.Git;
 import specloop.harness.Agent;
 import specloop.harness.AgentListener;
 import specloop.harness.Limits;
+import specloop.harness.Transcript;
 import specloop.model.ScriptedModel;
 import specloop.tools.Approver;
 
@@ -59,7 +62,7 @@ class ChangeRunTest {
     final ChangeResult change(Approver approver, Function<List<Message>, ChatResponse>... steps) throws IOException {
         return new ChangeRun(TEST, Duration.ofSeconds(20), approver).run(project, "Do it",
                 tools -> new Agent(new ScriptedModel(List.of(steps)), "x", tools, new Limits(5, 1),
-                        usage -> 0, AgentListener.SILENT));
+                        usage -> 0, AgentListener.SILENT, new Transcript()));
     }
 
     void assertUntouched() throws IOException {
@@ -134,5 +137,62 @@ class ChangeRunTest {
         var e = assertThrows(IllegalArgumentException.class, () -> change(q -> true));
         assertTrue(e.getMessage().contains("already fail"));
         assertNoBranchLeft();
+    }
+
+    /** One part of a job that can be continued. The list of files is what the log would remember. */
+    ChangeResult part(ChangeRun.Job job, List<String> files, List<Function<List<Message>, ChatResponse>> steps)
+            throws IOException {
+        var earlier = List.copyOf(files);
+        return new ChangeRun(TEST, Duration.ofSeconds(20), q -> true).run(job, earlier.isEmpty(), earlier,
+                files::add, tools -> new Agent(new ScriptedModel(steps), "x", tools, new Limits(1, 1),
+                        usage -> 0, AgentListener.SILENT, new Transcript()));
+    }
+
+    ChangeRun.Job job(Path parent) {
+        return ChangeRun.prepare(project, "Do it", "1", parent);
+    }
+
+    @Test
+    void goesOnFromTheBranch(@TempDir Path parent) throws IOException {
+        var job = job(parent);
+        var files = new ArrayList<String>();
+        assertEquals(Status.STOPPED, part(job, files, List.of(EXTEND)).status());
+        assertFalse(Files.exists(job.copy()));
+
+        var result = part(job, files, List.of(c -> answer("It was done already.")));
+        assertEquals(Status.PASSED, result.status());
+        assertEquals("hi", git.run("show", result.branch() + ":new.txt"));
+        assertEquals(List.of("new.txt"), files);
+        assertUntouched();
+    }
+
+    @Test
+    void goesOnInTheCopyAfterACrash(@TempDir Path parent) throws IOException {
+        var job = job(parent);
+        // What a crash leaves behind: a copy with work that is not committed.
+        git.run("worktree", "add", "--quiet", "-b", job.branch(), job.copy().toString(), job.base());
+        Files.writeString(job.copy().resolve("half.txt"), "half");
+
+        var result = part(job, new ArrayList<>(List.of("half.txt", "never-written.txt")),
+                List.of(c -> answer("Done")));
+        assertEquals(Status.PASSED, result.status());
+        assertEquals("half.txt", git.run("diff", "--name-only", "main", result.branch()));
+        assertUntouched();
+    }
+
+    @Test
+    void startsTheCopyAgainIfNothingWasWritten(@TempDir Path parent) throws IOException {
+        var job = job(parent);
+        assertEquals(Status.STOPPED, part(job, new ArrayList<>(), List.of(c -> callTool("list_files", "{}"))).status());
+        assertNoBranchLeft();
+        assertEquals(Status.NOTHING_CHANGED, part(job, new ArrayList<>(), List.of(c -> answer("No."))).status());
+        assertNoBranchLeft();
+    }
+
+    @Test
+    void refusesToGoOnWithoutTheEarlierWork(@TempDir Path parent) {
+        var e = assertThrows(IllegalArgumentException.class,
+                () -> part(job(parent), new ArrayList<>(List.of("new.txt")), List.of()));
+        assertTrue(e.getMessage().contains("gone"));
     }
 }

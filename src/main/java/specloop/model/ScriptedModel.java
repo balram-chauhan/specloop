@@ -28,6 +28,14 @@ public final class ScriptedModel implements ChatModel {
         this.steps = new ArrayDeque<>(steps);
     }
 
+    /** For continuing a run: leaves out the steps that were already played. */
+    public ScriptedModel skip(long played) {
+        for (long i = 0; i < played; i++) {
+            steps.poll();
+        }
+        return this;
+    }
+
     @Override
     public ChatResponse call(Prompt prompt) {
         if (steps.isEmpty()) {

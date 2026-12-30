@@ -1,9 +1,6 @@
 package specloop.cli;
 
-import java.io.IOException;
 import java.nio.file.Path;
-import java.time.Duration;
-import java.util.Scanner;
 import java.util.concurrent.Callable;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Mixin;
@@ -11,9 +8,8 @@ import picocli.CommandLine.Option;
 import picocli.CommandLine.Parameters;
 import specloop.change.ChangeResult;
 import specloop.change.ChangeRun;
-import specloop.harness.Agent;
-import specloop.model.Models;
-import specloop.model.ScriptedModel;
+import specloop.runs.Runs;
+import specloop.runs.Start;
 
 @Command(name = "change", mixinStandardHelpOptions = true,
         description = "Make a small change to a project, on a branch of its own.")
@@ -38,36 +34,39 @@ final class ChangeCommand implements Callable<Integer> {
 
     @Mixin ModelOptions options;
 
+    @Mixin LimitOptions limits;
+
     @Option(names = "--demo", description = "Use a scripted stand-in. Free, needs no API key.")
     boolean demo;
 
-    private final Models models;
+    private final Worker worker;
+    private final Runs runs;
 
-    ChangeCommand(Models models) {
-        this.models = models;
+    ChangeCommand(Worker worker, Runs runs) {
+        this.worker = worker;
+        this.runs = runs;
     }
 
     @Override
     public Integer call() {
         try {
-            var pricing = options.pricing();
-            var model = demo ? ScriptedModel.changeDemo() : models.connect(options.provider, options.model());
-            var approver = new ConsoleApprover(new Scanner(System.in), System.out, yes);
-            System.out.println("Running the tests once before the change.");
-            var result = new ChangeRun(test, Duration.ofMinutes(testMinutes), approver)
-                    .run(folder, task, tools -> new Agent(model, ChangeRun.INSTRUCTIONS, tools,
-                            options.limits(), pricing, new Progress(System.out, options.trace)));
-            show(result);
-            return result.status() == ChangeResult.Status.PASSED ? 0 : 1;
-        } catch (IOException e) {
-            System.err.println("Could not work in " + folder + ": " + e.getMessage());
-        } catch (RuntimeException e) {
+            limits.of(options.provider);
+            String id = runs.newId();
+            var job = ChangeRun.prepare(folder, task, id, folder);
+            var start = new Start(Start.Command.CHANGE, job.root().toString(), task, options.provider,
+                    options.model(), demo, test, testMinutes, job.branch(), job.base());
+            var calls = limits.calls();
+            var model = worker.connect(start, calls);
+            try (var log = runs.create(id, start)) {
+                return worker.work(log, model, calls, limits, yes);
+            }
+        } catch (Exception e) {
             System.err.println(Problems.explain(e));
+            return 1;
         }
-        return 1;
     }
 
-    private static void show(ChangeResult result) {
+    static void show(ChangeResult result) {
         System.out.println("\n" + result.report());
         if (!result.details().isEmpty()) {
             System.out.println("\n" + result.details());

@@ -3,13 +3,15 @@
 An open source tool that will take requirements, deliver tested code, and keep the two in step.
 It is being built in stages on Spring Boot and Spring AI, so that every part can be understood.
 
-**Stage 2 of 7.** There are three commands:
+**Stage 3 of 7.** These are the commands:
 
 | Command | What it does |
 | --- | --- |
 | `ask` | Answers a question about a code folder. It can only read |
 | `change` | Makes a small change to a project, on a branch of its own, and runs the tests |
 | `eval` | Scores the agent on sample tasks with known outcomes |
+| `runs` | Lists earlier runs, or shows everything that happened in one |
+| `resume` | Goes on with a run that stopped early |
 
 ## Try it
 
@@ -78,6 +80,9 @@ java -jar target/specloop.jar ask . "How does the loop end?" --provider ollama
 An agent stops after 40 model calls or about $0.50, whichever comes first. Change that with
 `--max-calls` and `--max-cost`. Add `--trace` to see everything the tools return to the model.
 
+When a conversation passes 100,000 tokens (24,000 with Ollama), the agent writes notes for itself and
+goes on from those. `--max-context` changes that.
+
 > The files the agent reads are sent to the model's provider. `.env` files, private keys and
 > `.git` are never read, but check that you are happy to share the rest.
 
@@ -98,6 +103,36 @@ itself and leaves the result on a new branch. Your own files do not change until
 > program asks before each run, and hides environment variables that look like keys, but this is not
 > a sandbox. Use `--yes`, which skips the question, only in a container or a virtual machine.
 
+### See what the model is sent
+
+Add `--show-calls` to print the full request and response of every model call: the instructions, the
+conversation so far, the description of every tool, and the reply. It works with `ask`, `change`,
+`eval` and `resume`.
+
+```bash
+java -jar target/specloop.jar ask . "How does the loop end?" --provider gemini --show-calls
+```
+
+They are also saved as one file each, in the folder `calls` of the run. `runs` with the run's id shows
+where that is. Your key is not in them.
+
+## Go on after a stop
+
+A run can stop because it reached a limit, the daily quota ran out, the connection failed, or you
+pressed Ctrl+C. Every run is saved as it happens, so it can go on from there:
+
+```bash
+java -jar target/specloop.jar runs                         # list them, newest first
+java -jar target/specloop.jar runs 20261230-091502-123     # show everything that happened in one
+java -jar target/specloop.jar resume                       # go on with the newest that stopped
+java -jar target/specloop.jar resume 20261230-091502-123   # or with a certain one
+```
+
+The model stays the same, and the limits start again from zero.
+
+> Runs are saved in `.specloop/runs` in your home folder. They hold everything the agent read, so
+> treat them like the code itself. Delete a run's folder when you no longer need it.
+
 ## Score the agent
 
 ```bash
@@ -106,7 +141,8 @@ java -jar target/specloop.jar eval --provider gemini
 
 This runs the tasks in [`evals`](evals) and prints how many were solved. It makes real model calls,
 perhaps 5 to 15 for each task, so mind your daily limit. `--only 01` runs one task, and `--repeat 3`
-runs each three times, because an agent's results vary.
+runs each three times, because an agent's results vary. To see why a task failed, pass the id at the
+end of its line to `runs`.
 
 ## Where things are
 
@@ -116,10 +152,11 @@ runs each three times, because an agent's results vary.
 | `model` | Connecting to a model, prices, and the scripted stand-in |
 | `tools` | What the agent can do, and the rules about which files it may touch |
 | `change` | Making a change in a separate copy, and checking it |
+| `runs` | Saving each run, and reading it back |
 | `evals` | Scoring the agent |
 | `cli` | The commands |
 
-Walkthroughs: [stage 2](docs/stage-2.md), [stage 1](docs/stage-1.md)
+Walkthroughs: [stage 3](docs/stage-3.md), [stage 2](docs/stage-2.md), [stage 1](docs/stage-1.md)
 
 ## License
 

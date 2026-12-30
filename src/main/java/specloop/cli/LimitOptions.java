@@ -1,0 +1,42 @@
+package specloop.cli;
+
+import picocli.CommandLine.Option;
+import specloop.harness.Limits;
+import specloop.model.Provider;
+
+/** How far an agent may go, and how much of it to show. */
+final class LimitOptions {
+
+    private static final long MIN_CONTEXT = 2_000;
+
+    @Option(names = "--max-calls", defaultValue = "40",
+            description = "Stop an agent after this many model calls. Default: ${DEFAULT-VALUE}.")
+    private int maxCalls;
+
+    @Option(names = "--max-cost", defaultValue = "0.50",
+            description = "Stop an agent after spending this many dollars. Default: ${DEFAULT-VALUE}.")
+    private double maxCost;
+
+    @Option(names = "--max-context", description = "When the conversation is longer than this many "
+            + "tokens, the agent writes notes and goes on from those. Default: 100000, or 24000 for ollama.")
+    private Long maxContext;
+
+    @Option(names = "--trace", description = "Also show everything the tools return.")
+    boolean trace;
+
+    @Option(names = "--show-calls", description = "Print the full request and response of every model "
+            + "call, and save them with the run. Your key is left out.")
+    private boolean showCalls;
+
+    /** Null unless the person wants to see the calls. */
+    CallFiles calls() {
+        return showCalls ? new CallFiles(System.out) : null;
+    }
+
+    Limits of(Provider provider) {
+        if (maxContext != null && maxContext < MIN_CONTEXT) {
+            throw new IllegalArgumentException("--max-context must be at least " + MIN_CONTEXT + ".");
+        }
+        return new Limits(maxCalls, maxCost, maxContext != null ? maxContext : provider.defaultContext());
+    }
+}
