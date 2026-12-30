@@ -13,9 +13,9 @@ final class LimitOptions {
             description = "Stop an agent after this many model calls. Default: ${DEFAULT-VALUE}.")
     private int maxCalls;
 
-    @Option(names = "--max-cost", defaultValue = "0.50",
-            description = "Stop an agent after spending this many dollars. Default: ${DEFAULT-VALUE}.")
-    private double maxCost;
+    @Option(names = "--max-cost", description = "Stop after spending this many dollars, for all agents "
+            + "of a run together. Default: 0.50, or 2.00 for build and review.")
+    private Double maxCost;
 
     @Option(names = "--max-context", description = "When the conversation is longer than this many "
             + "tokens, the agent writes notes and goes on from those. Default: 100000, or 24000 for ollama.")
@@ -33,10 +33,19 @@ final class LimitOptions {
         return showCalls ? new CallFiles(System.out) : null;
     }
 
+    /** For all agents of a run that has several. */
+    double total() {
+        return maxCost != null ? maxCost : 2.00;
+    }
+
     Limits of(Provider provider) {
+        return of(provider, maxCost != null ? maxCost : 0.50);
+    }
+
+    Limits of(Provider provider, double maxDollars) {
         if (maxContext != null && maxContext < MIN_CONTEXT) {
             throw new IllegalArgumentException("--max-context must be at least " + MIN_CONTEXT + ".");
         }
-        return new Limits(maxCalls, maxCost, maxContext != null ? maxContext : provider.defaultContext());
+        return new Limits(maxCalls, maxDollars, maxContext != null ? maxContext : provider.defaultContext());
     }
 }

@@ -8,25 +8,31 @@ import specloop.model.Provider;
  * @param folder the project, as a full path
  * @param task the question or the change
  * @param demo whether the scripted stand-in is used
- * @param test the command that runs the tests, or null if this is no {@code change}
- * @param branch where a change ends up, or null if this is no {@code change}
- * @param base the commit a change starts from, or null if this is no {@code change}
+ * @param test the command that runs the tests, or null if there is none
+ * @param branch where the work ends up, or null if nothing is written
+ * @param base the commit before the change, or null if there is no change
+ * @param from for {@code build}, a branch with earlier work, or null. For {@code review}, the commit to
+ *     review
  */
 public record Start(Command command, String folder, String task, Provider provider, String model,
-        boolean demo, String test, int testMinutes, String branch, String base) {
+        boolean demo, String test, int testMinutes, String branch, String base, String from) {
 
     public enum Command {
         ASK,
         CHANGE,
         /** The analyst. An empty task means that it only checks. */
         REQUIREMENTS,
+        /** Approved requirements to reviewed code. */
+        BUILD,
+        /** Reviewers only. */
+        REVIEW,
         /** One task of an eval. Its project is temporary, so it cannot be continued. */
         EVAL
     }
 
-    /** A start without the parts that only {@code change} needs. */
+    /** A start without the parts that only some commands need. */
     public static Start simple(Command command, String folder, String task, Provider provider, String model,
             boolean demo) {
-        return new Start(command, folder, task, provider, model, demo, null, 0, null, null);
+        return new Start(command, folder, task, provider, model, demo, null, 0, null, null, null);
     }
 }

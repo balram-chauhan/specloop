@@ -5,20 +5,27 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Scanner;
-import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.stereotype.Component;
 import specloop.change.ChangeResult;
 import specloop.change.ChangeRun;
+import specloop.change.Git;
+import specloop.change.WorkingCopy;
+import specloop.delivery.Build;
 import specloop.harness.Agent;
 import specloop.harness.AgentListener;
 import specloop.harness.AgentStoppedException;
+import specloop.harness.Limits;
 import specloop.model.Models;
 import specloop.model.ScriptedModel;
 import specloop.requirements.AnalystRun;
 import specloop.requirements.Store;
+import specloop.review.Judged;
+import specloop.review.Review;
 import specloop.runs.RunLog;
+import specloop.runs.Runs;
 import specloop.runs.Start;
+import specloop.runs.Steps;
 import specloop.tools.ReadTools;
 import specloop.tools.Workspace;
 
@@ -40,9 +47,11 @@ final class Worker {
             Answer briefly, in plain language. The answer is shown in a terminal.""";
 
     private final Models models;
+    private final Runs runs;
 
-    Worker(Models models) {
+    Worker(Models models, Runs runs) {
         this.models = models;
+        this.runs = runs;
     }
 
     /** Fails if the model cannot be used at all, such as when a key is missing. */
@@ -57,6 +66,8 @@ final class Worker {
         return switch (start.command()) {
             case ASK -> ScriptedModel.askDemo();
             case REQUIREMENTS -> ScriptedModel.requirementsDemo(start.task().isBlank());
+            case BUILD -> ScriptedModel.buildDemo();
+            case REVIEW -> throw new IllegalArgumentException("There is no demo of a review by itself.");
             case CHANGE, EVAL -> ScriptedModel.changeDemo();
         };
     }
@@ -64,7 +75,7 @@ final class Worker {
     /** @return the exit code of the program */
     int work(RunLog log, ChatModel model, CallFiles calls, LimitOptions limits, boolean yes) throws IOException {
         if (model instanceof ScriptedModel script) {
-            script.skip(log.messages().stream().filter(AssistantMessage.class::isInstance).count());
+            script.skip(runs.get(log.id()).replies());
         }
         System.out.println("Run " + log.id());
         if (calls != null && !log.start().demo()) {
@@ -75,6 +86,8 @@ final class Worker {
                 case ASK -> ask(log, model, limits);
                 case CHANGE -> change(log, model, limits, yes);
                 case REQUIREMENTS -> requirements(log, model, limits);
+                case BUILD -> build(log, model, limits, yes);
+                case REVIEW -> review(log, model, limits, yes);
                 case EVAL -> throw new IllegalArgumentException("Evals have their own command.");
             };
         } catch (IOException | RuntimeException e) {
@@ -138,12 +151,66 @@ final class Worker {
         }
     }
 
-    private static Agent agent(RunLog log, ChatModel model, String instructions, List<?> tools,
-            LimitOptions limits) {
+    private int build(RunLog log, ChatModel model, LimitOptions limits, boolean yes) throws IOException {
         Start start = log.start();
-        return new Agent(model, instructions, tools, limits.of(start.provider()),
+        var steps = steps(log, model, limits);
+        var job = new Build.Job(Path.of(start.folder()), start.base(), start.branch(), start.from(), start.task());
+        try {
+            var result = new Build(steps, start.test(), Duration.ofMinutes(start.testMinutes()),
+                    new ConsoleApprover(new Scanner(System.in), System.out, yes)).run(job);
+            log.end(true, result.status() + ". " + result.report());
+            BuildCommand.show(result, job, steps);
+            return result.status() == Build.Status.READY ? 0 : 1;
+        } catch (AgentStoppedException e) {
+            log.end(false, e.getMessage());
+            System.err.println("\nThe build stopped before it was done. " + e.getMessage());
+            offerToContinue(log);
+            return 1;
+        }
+    }
+
+    private int review(RunLog log, ChatModel model, LimitOptions limits, boolean yes) throws IOException {
+        Start start = log.start();
+        Path root = Path.of(start.folder());
+        var git = new Git(root);
+        Path copy = log.folder().resolve("copy").resolve(root.getFileName());
+        WorkingCopy.openThrowaway(git, copy, start.from());
+        var steps = steps(log, model, limits);
+        try {
+            var found = new Review(steps, start.test(), Duration.ofMinutes(start.testMinutes()),
+                    new ConsoleApprover(new Scanner(System.in), System.out, yes))
+                    .run(new Review.Subject(root, copy, start.base(), start.from(), new Store(copy).approved(),
+                            List.of()));
+            log.end(true, found.size() + " findings.");
+            ReviewCommand.show(found, steps);
+            return found.stream().anyMatch(Judged::mustBeFixed) ? 1 : 0;
+        } catch (AgentStoppedException e) {
+            log.end(false, e.getMessage());
+            System.err.println("\nThe review stopped before it was done. " + e.getMessage());
+            offerToContinue(log);
+            return 1;
+        } finally {
+            WorkingCopy.remove(git, copy);
+        }
+    }
+
+    private static Steps steps(RunLog log, ChatModel model, LimitOptions limits) {
+        return new Steps(log, (instructions, tools, stepLog, dollars) ->
+                agent(stepLog, model, instructions, tools, limits, limits.of(log.start().provider(), dollars)),
+                limits.total(), name -> System.out.println("\n===== " + name.replace('-', ' ') + " ====="));
+    }
+
+    private static Agent agent(RunLog log, ChatModel model, String instructions, List<?> tools,
+            LimitOptions options) {
+        return agent(log, model, instructions, tools, options, options.of(log.start().provider()));
+    }
+
+    private static Agent agent(RunLog log, ChatModel model, String instructions, List<?> tools,
+            LimitOptions options, Limits limits) {
+        Start start = log.start();
+        return new Agent(model, instructions, tools, limits,
                 ModelOptions.pricing(start.provider(), start.model()),
-                AgentListener.both(log, new Progress(System.out, limits.trace)), log);
+                AgentListener.both(log, new Progress(System.out, options.trace)), log);
     }
 
     private static void offerToContinue(RunLog log) {

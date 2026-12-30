@@ -54,7 +54,7 @@ final class ChangeCommand implements Callable<Integer> {
             String id = runs.newId();
             var job = ChangeRun.prepare(folder, task, id, folder);
             var start = new Start(Start.Command.CHANGE, job.root().toString(), task, options.provider,
-                    options.model(), demo, test, testMinutes, job.branch(), job.base());
+                    options.model(), demo, test, testMinutes, job.branch(), job.base(), null);
             var calls = limits.calls();
             var model = worker.connect(start, calls);
             try (var log = runs.create(id, start)) {

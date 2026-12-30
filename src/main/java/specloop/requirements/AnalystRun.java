@@ -34,8 +34,6 @@ public final class AnalystRun {
 
             Use a tool to save your result. After that, reply with one or two sentences.""";
 
-    private static final String REMINDER = "Nothing was saved. Save your result with the %s tool now.";
-
     private final Store store;
 
     public AnalystRun(Store store) {
@@ -51,23 +49,11 @@ public final class AnalystRun {
     public String run(String request, Function<List<?>, Agent> newAgent) throws IOException {
         var reading = new ReadTools(new Workspace(store.root()));
         if (request.isBlank()) {
-            return run(checkTask(), newAgent.apply(List.of(reading, new AnalystTools.Checking(store))),
-                    "save_questions");
+            return newAgent.apply(List.of(reading, new AnalystTools.Checking(store)))
+                    .run(checkTask(), "save_questions");
         }
-        return run(writeTask(request), newAgent.apply(List.of(reading, new AnalystTools.Writing(store))),
-                "save_requirements");
-    }
-
-    private static String run(String task, Agent agent, String tool) {
-        String answer = agent.run(task);
-        if (!agent.hasUsed(tool)) {
-            // Some models describe the result and forget to save it.
-            answer = agent.reply(REMINDER.formatted(tool));
-        }
-        if (!agent.hasUsed(tool)) {
-            throw new AgentStoppedException("It did not save any result. Its last words were: " + answer);
-        }
-        return answer;
+        return newAgent.apply(List.of(reading, new AnalystTools.Writing(store)))
+                .run(writeTask(request), "save_requirements");
     }
 
     private String writeTask(String request) throws IOException {

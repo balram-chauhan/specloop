@@ -91,14 +91,31 @@ public final class Agent {
         return converse();
     }
 
+    /**
+     * Works on a task until a result was handed in with the given tool.
+     *
+     * @throws AgentStoppedException also if it does not hand in anything
+     */
+    public String run(String task, String tool) {
+        String answer = run(task);
+        if (!hasUsed(tool)) {
+            // Some models describe the result and forget to hand it in.
+            answer = reply("Nothing was handed in. Do that now, with the " + tool + " tool.");
+        }
+        if (!hasUsed(tool)) {
+            throw new AgentStoppedException("It did not hand in any result. Its last words were: " + answer);
+        }
+        return answer;
+    }
+
     /** Says one thing more, after an answer, and works on until there is a new one. */
-    public String reply(String message) {
+    private String reply(String message) {
         transcript.add(new UserMessage(message), 0);
         return converse();
     }
 
     /** Whether a tool was used without a problem, also before the run was continued. */
-    public boolean hasUsed(String tool) {
+    private boolean hasUsed(String tool) {
         return transcript.messages().stream()
                 .flatMap(m -> m instanceof ToolResponseMessage results
                         ? results.getResponses().stream() : Stream.empty())

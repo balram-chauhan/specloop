@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.stream.Stream;
 
 /**
  * The one folder an agent may work in. Every tool gets its paths from here, so the rules about what
@@ -127,6 +128,11 @@ public final class Workspace {
     public String display(Path path) {
         String relative = root.relativize(path).toString().replace('\\', '/');
         return relative.isEmpty() ? "." : relative;
+    }
+
+    /** Whether an agent may see a file, judged by its path in the project alone. */
+    public static boolean mayBeRead(String path) {
+        return Stream.of(path.split("/")).noneMatch(Workspace::isOffLimits);
     }
 
     private static boolean isOffLimits(String name) {

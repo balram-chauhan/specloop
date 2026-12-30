@@ -6,43 +6,57 @@ import java.util.List;
 import java.util.Scanner;
 import java.util.concurrent.Callable;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Mixin;
 import picocli.CommandLine.Option;
 import specloop.change.ChangeRun;
 import specloop.evals.AnalystEval;
 import specloop.evals.AnalystTask;
+import specloop.evals.BuildEval;
 import specloop.evals.EvalRunner;
 import specloop.evals.EvalTask;
+import specloop.evals.ReviewEval;
+import specloop.evals.ReviewTask;
 import specloop.harness.Agent;
 import specloop.harness.AgentListener;
 import specloop.model.Models;
 import specloop.requirements.AnalystRun;
 import specloop.runs.Runs;
 import specloop.runs.Start;
+import specloop.runs.Steps;
 
 @Command(name = "eval", mixinStandardHelpOptions = true,
         description = "Score an agent on sample tasks with known outcomes.")
 final class EvalCommand implements Callable<Integer> {
 
-    enum Role { developer, analyst }
+    enum Role { developer, analyst, reviewers, build }
 
     /** One attempt at one task, whichever agent made it. */
     private record Outcome(boolean solved, int calls, double dollars, String note, String report, String reason) {}
+
+    /** Creates agents for one attempt. Some agents work alone, others in steps. */
+    private record Agents(Function<String, Function<List<?>, Agent>> single, Steps steps) {}
 
     private interface Task {
         String name();
 
         String text();
 
-        Outcome attempt(Function<String, Function<List<?>, Agent>> agents) throws IOException;
+        Outcome attempt(Agents agents) throws IOException;
     }
 
     @Option(names = "--agent", defaultValue = "developer",
-            description = "Which one: ${COMPLETION-CANDIDATES}. Default: ${DEFAULT-VALUE}.")
+            description = "Which one: ${COMPLETION-CANDIDATES}. With build, all of them work together. "
+                    + "Default: ${DEFAULT-VALUE}.")
     Role role;
 
-    @Option(names = "--tasks", description = "Folder with the tasks. Default: evals, or evals/analyst.")
+    @Option(names = "--single", description = "With --agent reviewers: use one reviewer for everything and no "
+            + "verifier, to compare.")
+    boolean single;
+
+    @Option(names = "--tasks", description = "Folder with the tasks. Default: evals, or the folder in it "
+            + "with the name of the agent.")
     Path tasks;
 
     @Option(names = "--only", description = "Run just the tasks whose name contains this.")
@@ -71,7 +85,7 @@ final class EvalCommand implements Callable<Integer> {
     public Integer call() {
         try {
             if (tasks == null) {
-                tasks = Path.of("evals", role == Role.analyst ? "analyst" : "");
+                tasks = Path.of("evals", role == Role.developer ? "" : role.name());
             }
             List<Task> chosen = load().stream().filter(task -> task.name().contains(only)).toList();
             if (chosen.isEmpty()) {
@@ -99,8 +113,14 @@ final class EvalCommand implements Callable<Integer> {
                         }
                         var listener = limitOptions.trace
                                 ? AgentListener.both(log, new Progress(System.out, true)) : log;
-                        outcome = task.attempt(instructions -> tools -> new Agent(model, instructions, tools,
-                                limitOptions.of(options.provider), pricing, listener, log));
+                        // The log of a step instead of the one of the run.
+                        var steps = new Steps(log, (instructions, tools, stepLog, left) ->
+                                new Agent(model, instructions, tools, limitOptions.of(options.provider, left),
+                                        pricing, limitOptions.trace ? AgentListener.both(stepLog,
+                                                new Progress(System.out, true)) : stepLog, stepLog),
+                                limitOptions.total(), name -> {});
+                        outcome = task.attempt(new Agents(instructions -> tools -> new Agent(model, instructions,
+                                tools, limitOptions.of(options.provider), pricing, listener, log), steps));
                         log.end(true, (outcome.solved() ? "Solved. " : "Not solved. ") + outcome.report());
                     }
                     attempts++;
@@ -129,7 +149,14 @@ final class EvalCommand implements Callable<Integer> {
         if (role == Role.analyst) {
             return AnalystTask.load(tasks).stream().<Task>map(Analysis::new).toList();
         }
-        var runner = new EvalRunner(new ConsoleApprover(new Scanner(System.in), System.out, yes));
+        var approver = new ConsoleApprover(new Scanner(System.in), System.out, yes);
+        if (role == Role.reviewers) {
+            return ReviewTask.load(tasks).stream().<Task>map(task -> new Reviewing(task, approver, single)).toList();
+        }
+        if (role == Role.build) {
+            return EvalTask.load(tasks).stream().<Task>map(task -> new Building(task, approver)).toList();
+        }
+        var runner = new EvalRunner(approver);
         return EvalTask.load(tasks).stream().<Task>map(task -> new Development(task, runner)).toList();
     }
 
@@ -146,8 +173,8 @@ final class EvalCommand implements Callable<Integer> {
         }
 
         @Override
-        public Outcome attempt(Function<String, Function<List<?>, Agent>> agents) throws IOException {
-            var score = runner.run(task, agents.apply(ChangeRun.INSTRUCTIONS));
+        public Outcome attempt(Agents agents) throws IOException {
+            var score = runner.run(task, agents.single().apply(ChangeRun.INSTRUCTIONS));
             var result = score.result();
             return new Outcome(score.solved(), result.calls(), result.dollars(),
                     "  own tests: " + result.status().name().toLowerCase().replace('_', ' '), result.report(),
@@ -168,11 +195,55 @@ final class EvalCommand implements Callable<Integer> {
         }
 
         @Override
-        public Outcome attempt(Function<String, Function<List<?>, Agent>> agents) throws IOException {
-            var score = AnalystEval.run(task, agents.apply(AnalystRun.INSTRUCTIONS));
+        public Outcome attempt(Agents agents) throws IOException {
+            var score = AnalystEval.run(task, agents.single().apply(AnalystRun.INSTRUCTIONS));
             String problems = String.join("\n", score.problems());
             return new Outcome(score.problems().isEmpty(), score.calls(), score.dollars(), "",
                     problems + "\n" + score.draft(), "Not met: " + problems);
+        }
+    }
+
+    private record Reviewing(ReviewTask task, ConsoleApprover approver, boolean single) implements Task {
+
+        @Override
+        public String name() {
+            return task.name();
+        }
+
+        @Override
+        public String text() {
+            return single ? "one reviewer" : "all reviewers";
+        }
+
+        @Override
+        public Outcome attempt(Agents agents) throws IOException {
+            var score = ReviewEval.run(task, agents.steps(), approver, single);
+            String mistakes = String.join("\n", score.mistakes());
+            String found = score.found().stream().map(f -> f.verdict() + " " + f + "\n").collect(Collectors.joining());
+            return new Outcome(score.mistakes().isEmpty(), agents.steps().calls(), agents.steps().spent(), "",
+                    mistakes + "\n" + found, mistakes);
+        }
+    }
+
+    private record Building(EvalTask task, ConsoleApprover approver) implements Task {
+
+        @Override
+        public String name() {
+            return task.name();
+        }
+
+        @Override
+        public String text() {
+            return "";
+        }
+
+        @Override
+        public Outcome attempt(Agents agents) throws IOException {
+            long start = System.nanoTime();
+            var score = BuildEval.run(task, agents.steps(), approver);
+            return new Outcome(score.solved(), agents.steps().calls(), agents.steps().spent(),
+                    "  fixes: %d  %d s".formatted(score.fixes(), (System.nanoTime() - start) / 1_000_000_000),
+                    score.report(), score.reason());
         }
     }
 }

@@ -9,6 +9,9 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Stream;
+import org.springframework.ai.chat.messages.MessageType;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 
@@ -28,7 +31,8 @@ public class Runs {
         INTERRUPTED
     }
 
-    public record Run(String id, State state, List<Event> events) {
+    /** @param steps the events of each step, if several agents took part */
+    public record Run(String id, State state, List<Event> events, Map<String, List<Event>> steps) {
 
         public Start start() {
             return ((Event.Started) events.getFirst()).start();
@@ -39,8 +43,17 @@ public class Runs {
                     && (state == State.STOPPED || state == State.INTERRUPTED);
         }
 
+        /** The model's replies so far, by all agents. */
+        public long replies() {
+            return everything().filter(e -> e instanceof Event.Said s && s.role() == MessageType.ASSISTANT).count();
+        }
+
+        private Stream<Event> everything() {
+            return Stream.concat(events.stream(), steps.values().stream().flatMap(List::stream));
+        }
+
         public double dollars() {
-            return events.stream().mapToDouble(e -> e instanceof Event.Called c ? c.dollars() : 0).sum();
+            return everything().mapToDouble(e -> e instanceof Event.Called c ? c.dollars() : 0).sum();
         }
     }
 
@@ -81,7 +94,7 @@ public class Runs {
         State state = open ? State.RUNNING
                 : !(events.getLast() instanceof Event.Ended ended) ? State.INTERRUPTED
                 : ended.finished() ? State.FINISHED : State.STOPPED;
-        return new Run(id, state, events);
+        return new Run(id, state, events, Steps.read(folder));
     }
 
     /** Newest first. Runs that cannot be read are left out. */
