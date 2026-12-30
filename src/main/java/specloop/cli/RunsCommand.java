@@ -11,6 +11,7 @@ import picocli.CommandLine.Command;
 import picocli.CommandLine.Parameters;
 import specloop.runs.Event;
 import specloop.runs.Runs;
+import specloop.runs.Start;
 
 @Command(name = "runs", mixinStandardHelpOptions = true,
         description = "List earlier runs, or show everything that happened in one.")
@@ -31,7 +32,13 @@ final class RunsCommand implements Callable<Integer> {
             if (id == null) {
                 list(runs.all());
             } else {
-                runs.get(id).events().forEach(RunsCommand::show);
+                var run = runs.get(id);
+                show(run.events().getFirst());
+                run.steps().forEach((name, events) -> {
+                    System.out.println("\n===== step " + name + " =====");
+                    events.stream().skip(1).forEach(RunsCommand::show);
+                });
+                run.events().stream().skip(1).forEach(RunsCommand::show);
                 var calls = runs.find(id).resolve(CallFiles.FOLDER);
                 if (Files.isDirectory(calls)) {
                     System.out.println("\nThe full requests and responses are in " + calls);
@@ -49,12 +56,19 @@ final class RunsCommand implements Callable<Integer> {
             System.out.println("There are no runs yet.");
         }
         for (var run : all) {
-            String task = run.start().task().isEmpty() ? "(check of the edited draft)"
-                    : run.start().task().replaceAll("\\s+", " ").strip();
+            String task = describe(run.start()).replaceAll("\\s+", " ").strip();
             System.out.printf("%s  %-11s  %-12s  $%.4f  %s%n", run.id(), lower(run.state()),
                     lower(run.start().command()), run.dollars(),
                     task.length() > 60 ? task.substring(0, 57) + "..." : task);
         }
+    }
+
+    static String describe(Start start) {
+        return !start.task().isEmpty() ? start.task() : switch (start.command()) {
+            case REQUIREMENTS -> "(check of the edited draft)";
+            case BUILD -> "(the approved requirements)";
+            default -> "";
+        };
     }
 
     private static void show(Event event) {

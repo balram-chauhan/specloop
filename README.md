@@ -3,12 +3,14 @@
 An open source tool that will take requirements, deliver tested code, and keep the two in step.
 It is being built in stages on Spring Boot and Spring AI, so that every part can be understood.
 
-**Stage 5 of 7.** These are the commands:
+**Stage 6 of 7.** These are the commands:
 
 | Command | What it does |
 | --- | --- |
 | `requirements` | Turns what you want into requirements, and corrects them as often as you like |
 | `approve` | Accepts the requirements and commits them to your project |
+| `build` | Turns the approved requirements into reviewed code, on a branch of its own |
+| `review` | Lets the reviewers look at any change |
 | `ask` | Answers a question about a code folder. It can only read |
 | `change` | Makes a small change to a project, on a branch of its own, and runs the tests |
 | `eval` | Scores an agent on sample tasks with known outcomes |
@@ -79,7 +81,8 @@ java -jar target/specloop.jar ask . "How does the loop end?" --provider ollama
 
 ### Limits
 
-An agent stops after 40 model calls or about $0.50, whichever comes first. Change that with
+An agent stops after 40 model calls or about $0.50, whichever comes first. For `build` and `review`, the
+limit is $2.00 for all agents together. Change that with
 `--max-calls` and `--max-cost`. Add `--trace` to see everything the tools return to the model.
 
 When a conversation passes 100,000 tokens (24,000 with Ollama), the agent writes notes for itself and
@@ -117,8 +120,46 @@ This saves the draft as `requirements.md` and commits that file in your name. On
 changes go the same way, starting from the approved version.
 
 Every point has a permanent id, such as `REQ-001.2`. If you reword a point, it gets a new id, because
-tests for the old words prove nothing about the new. `change` does not follow the requirements by itself
-yet. That is the next stage.
+tests for the old words prove nothing about the new.
+
+## Build what you approved
+
+```bash
+java -jar target/specloop.jar build ../convert --test "java Tests.java" --provider gemini
+```
+
+`--test` is the command that runs the project's tests. In a new project, the developer agent creates what
+the command needs. Then this happens:
+
+1. An **architect** splits the work into tasks. It covers every point that has no test yet.
+2. A **developer** does each task and writes the tests, which name the ids of the points they check.
+3. A plain program runs the tests and checks that every point has one.
+4. **Reviewers** look at the change, each with one question: does it do what the requirements say, where
+   does it break, and can it be misused? The last one is left out for small changes that touch nothing
+   sensitive.
+5. A **verifier** tries to prove each finding wrong, and drops the false alarms.
+6. Confirmed problems go back to the developer, up to three times. Then steps 3 to 5 are done again.
+
+The result is on a branch. You decide:
+
+```bash
+git merge specloop/20261230-091502-123                       # take it
+java -jar target/specloop.jar build ../convert --test "java Tests.java" \
+    --from specloop/20261230-091502-123 "Shorter messages"   # change it
+```
+
+`--from` also works after you corrected and approved the requirements. The earlier work is kept, and
+brought in line with them.
+
+A build takes many model calls, easily 30 to 100, so mind your daily limit. If it runs out, use `resume`
+the next day. All agents together stop at $2.00 unless you set `--max-cost`. Add `--demo` to see the steps
+free of charge. The warning about running tests [below](#change-a-project) applies here too.
+
+To have only the reviewers look at something, commit it and name where it started:
+
+```bash
+java -jar target/specloop.jar review . --since main --test "./mvnw test"
+```
 
 ## Change a project
 
@@ -183,7 +224,14 @@ java -jar target/specloop.jar eval --agent analyst --provider gemini
 ```
 
 This scores the analyst on the sample requests in [`evals/analyst`](evals/analyst): clear, vague and
-contradictory ones, among others.
+contradictory ones, among others. Two more need `--yes` or your answers, because they run tests:
+
+| `--agent` | What is scored |
+| --- | --- |
+| `reviewers` | Changes with planted bugs, and clean ones. A missed bug or a false alarm is a failure |
+| `build` | The whole flow, from approved requirements to a branch. Hidden tests decide |
+
+`--agent reviewers --single` uses one reviewer for everything, so that you can compare.
 
 ## Where things are
 
@@ -194,11 +242,13 @@ contradictory ones, among others.
 | `tools` | What the agent can do, and the rules about which files it may touch |
 | `change` | Making a change in a separate copy, and checking it |
 | `requirements` | The requirements file, its ids, and the analyst |
+| `delivery` | The build: what comes next, and when the work is done. Start with `Build.java` |
+| `review` | The reviewers and the verifier |
 | `runs` | Saving each run, and reading it back |
 | `evals` | Scoring the agents |
 | `cli` | The commands |
 
-Walkthroughs: [stage 5](docs/stage-5.md), [stage 3](docs/stage-3.md), [stage 2](docs/stage-2.md), [stage 1](docs/stage-1.md)
+Walkthroughs: [stage 6](docs/stage-6.md), [stage 5](docs/stage-5.md), [stage 3](docs/stage-3.md), [stage 2](docs/stage-2.md), [stage 1](docs/stage-1.md)
 
 ## License
 

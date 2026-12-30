@@ -4,6 +4,8 @@ import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.List;
 import java.util.function.Function;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.ToolResponseMessage;
@@ -96,6 +98,47 @@ public final class ScriptedModel implements ChatModel {
                 conversation -> answer("""
                         This is the stand-in, not a real model, so it ignored your words. It shows the steps \
                         of a real run.""")));
+    }
+
+    /**
+     * A whole build: a plan, a test file that names every id, a finding, a fix, and a second review.
+     * It only fits a change that is too small for the security reviewer.
+     */
+    public static ScriptedModel buildDemo() {
+        return new ScriptedModel(List.of(
+                conversation -> callTool("save_plan", """
+                        {"approach":"One file, as this is only a demo.","tasks":[{"title":"Add the demo",\
+                        "details":"Add a test file.","points":[%s]}]}""".formatted(ids(conversation, "\"", ","))),
+                conversation -> answer("Planned."),
+                conversation -> callTool("write_file", """
+                        {"path":"specloop-demo-test.md","content":"Not a real test. It names: %s\\n"}"""
+                        .formatted(ids(conversation, "", " "))),
+                conversation -> callTool("run_tests", "{}"),
+                conversation -> answer("Added the demo file."),
+                conversation -> callTool("report_findings", """
+                        {"findings":[{"file":"specloop-demo-test.md","line":1,"problem":"This is no real test.",\
+                        "example":"The code does nothing, and it still passes.","mustFix":true}]}"""),
+                conversation -> answer("One problem."),
+                conversation -> callTool("report_findings", "{\"findings\":[]}"),
+                conversation -> answer("No problems."),
+                conversation -> callTool("report_verdicts", """
+                        {"verdicts":[{"number":1,"verdict":"CONFIRMED","reason":"I read the file."}]}"""),
+                conversation -> answer("Confirmed."),
+                conversation -> callTool("write_file", """
+                        {"path":"specloop-demo-test.md","content":"Still a demo, now fixed. It names: %s\\n"}"""
+                        .formatted(ids(conversation, "", " "))),
+                conversation -> answer("Fixed it. This is the stand-in, not a real model, so nothing was built."),
+                conversation -> callTool("report_findings", "{\"findings\":[]}"),
+                conversation -> answer("No problems."),
+                conversation -> callTool("report_findings", "{\"findings\":[]}"),
+                conversation -> answer("No problems.")));
+    }
+
+    /** The ids of all points that are in force, from the requirements in the task. */
+    private static String ids(List<Message> conversation, String quote, String between) {
+        String task = conversation.get(1).getText();
+        return Pattern.compile("(?m)^- (REQ-\\d+\\.\\d+): ").matcher(task.replaceFirst("(?s)\n## Removed.*", ""))
+                .results().map(id -> quote + id.group(1) + quote).collect(Collectors.joining(between));
     }
 
     /** Adds one file and runs the tests, whatever the task says. */

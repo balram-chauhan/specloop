@@ -75,6 +75,28 @@ public final class RunLog extends Transcript implements AgentListener, AutoClose
         }
     }
 
+    /** Opens the log of one step of a run, whether it is new, stopped early or was finished. */
+    static RunLog openStep(Path folder, Start start) throws IOException {
+        if (!isIn(folder)) {
+            return create(folder, start);
+        }
+        FileChannel lockFile = lock(folder);
+        try {
+            removeHalfLine(folder.resolve(LOG));
+            var log = new RunLog(folder, lockFile, start);
+            read(folder).forEach(log::replay);
+            log.append(new Event.Continued(now()));
+            return log;
+        } catch (IOException | RuntimeException e) {
+            lockFile.close();
+            throw e;
+        }
+    }
+
+    static boolean isIn(Path folder) {
+        return Files.exists(folder.resolve(LOG));
+    }
+
     /** Brings back what was in memory when the event was written. */
     private void replay(Event event) {
         switch (event) {

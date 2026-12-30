@@ -40,7 +40,7 @@ final class ResumeCommand implements Callable<Integer> {
             var calls = limits.calls();
             var model = worker.connect(start, calls);
             try (var log = runs.reopen(chosen)) {
-                System.out.println("Going on with: " + start.task());
+                System.out.println("Going on with: " + RunsCommand.describe(start));
                 return worker.work(log, model, calls, limits, yes);
             }
         } catch (Exception e) {

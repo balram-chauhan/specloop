@@ -29,7 +29,7 @@ import specloop.runs.Start;
 class RunsTest {
 
     static final Start START = new Start(Start.Command.CHANGE, "/p", "Do \"it\"\n{now}", Provider.GEMINI, "m",
-            false, "make test", 3, "specloop/1", "abc");
+            false, "make test", 3, "specloop/1", "abc", null);
 
     @TempDir Path home;
     Runs runs;
