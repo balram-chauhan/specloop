@@ -1,6 +1,7 @@
 package specloop;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static specloop.model.ScriptedModel.answer;
@@ -18,7 +19,11 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
+import org.springframework.ai.chat.messages.SystemMessage;
 import org.springframework.ai.chat.messages.ToolResponseMessage;
+import org.springframework.ai.chat.messages.UserMessage;
+import org.springframework.ai.chat.metadata.ChatResponseMetadata;
+import org.springframework.ai.chat.metadata.DefaultUsage;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.tool.annotation.Tool;
 import org.springframework.ai.tool.annotation.ToolParam;
@@ -26,6 +31,7 @@ import specloop.harness.Agent;
 import specloop.harness.AgentListener;
 import specloop.harness.AgentStoppedException;
 import specloop.harness.Limits;
+import specloop.harness.Transcript;
 import specloop.model.ScriptedModel;
 import specloop.tools.PlainText;
 import specloop.tools.ToolException;
@@ -51,6 +57,10 @@ class AgentTest {
     final List<List<Message>> seen = new ArrayList<>();
 
     Agent agent(Limits limits, List<Function<List<Message>, ChatResponse>> steps) {
+        return agent(limits, steps, new Transcript());
+    }
+
+    Agent agent(Limits limits, List<Function<List<Message>, ChatResponse>> steps, Transcript transcript) {
         List<Function<List<Message>, ChatResponse>> recorded = new ArrayList<>();
         for (var step : steps) {
             recorded.add(conversation -> {
@@ -60,7 +70,7 @@ class AgentTest {
         }
         // Every call costs one dollar.
         return new Agent(new ScriptedModel(recorded), "Be kind.", List.of(new Greeter()), limits,
-                usage -> 1, AgentListener.SILENT);
+                usage -> 1, AgentListener.SILENT, transcript);
     }
 
     @Test
@@ -139,5 +149,88 @@ class AgentTest {
         assertThrows(AgentStoppedException.class,
                 () -> agent(PLENTY, List.of(c -> reply(message, reason))).run("x"));
         assertEquals(0, greetings);
+    }
+
+    /** Says how long the conversation is by now. */
+    static Function<List<Message>, ChatResponse> atTokens(int tokens, ChatResponse reply) {
+        return c -> ChatResponse.builder().from(reply)
+                .metadata(ChatResponseMetadata.builder().usage(new DefaultUsage(tokens, 0)).build()).build();
+    }
+
+    static List<String> texts(List<Message> messages) {
+        return messages.stream().map(Message::getText).toList();
+    }
+
+    @Test
+    void goesOnFromNotesWhenTheConversationIsTooLong() {
+        var transcript = new Transcript();
+        var agent = agent(new Limits(10, 100, 1000), List.of(
+                atTokens(900, callTool("greet", ADA)),
+                atTokens(1001, callTool("greet", ADA)),
+                c -> answer("NOTES ONE"),
+                atTokens(500, callTool("greet", ADA)),
+                atTokens(1200, callTool("greet", ADA)),
+                c -> answer("NOTES TWO"),
+                c -> answer("Done")), transcript);
+        assertEquals("Done", agent.run("Greet"));
+        assertEquals(7, agent.calls()); // the notes count too
+        assertEquals(4, greetings);
+
+        // To write the notes, the model sees everything it said, unchanged, and one request more.
+        assertEquals(6 + 1, seen.get(2).size());
+        assertEquals(transcript.messages().subList(0, 6), seen.get(2).subList(0, 6));
+        // Then only the instructions and the task with the notes.
+        assertEquals(2, seen.get(3).size());
+        assertTrue(texts(seen.get(3)).getLast().startsWith("Greet"));
+        assertTrue(texts(seen.get(3)).getLast().endsWith("NOTES ONE"));
+        // New messages follow the notes.
+        assertEquals(seen.get(3), seen.get(4).subList(0, 2));
+        assertEquals(4, seen.get(4).size());
+        // The second notes replace the first.
+        assertEquals(2, seen.get(6).size());
+        assertFalse(texts(seen.get(6)).getLast().contains("NOTES ONE"));
+        // Nothing is lost from the transcript.
+        assertEquals(2 + 4 * 2 + 1, transcript.messages().size());
+    }
+
+    @Test
+    void stopsWhenTheModelWritesNoNotes() {
+        var agent = agent(new Limits(10, 100, 1000), List.of(atTokens(2000, callTool("greet", ADA)),
+                c -> callTool("greet", ADA), c -> callTool("greet", ADA)));
+        var e = assertThrows(AgentStoppedException.class, () -> agent.run("x"));
+        assertTrue(e.getMessage().contains("--max-context"));
+        assertEquals(1, greetings); // a tool in place of notes does not run
+    }
+
+    @Test
+    void goesOnWhereItStopped() {
+        var transcript = new Transcript();
+        assertThrows(AgentStoppedException.class, () -> agent(new Limits(1, 100),
+                List.of(c -> callTool("greet", ADA)), transcript).run("Greet"));
+        assertEquals("Done", agent(PLENTY, List.of(c -> answer("Done")), transcript).run("ignored"));
+        assertEquals(List.of("Be kind.", "Greet"), texts(seen.getLast()).subList(0, 2));
+        assertEquals("hello\n\"Ada\"", lastResult(seen.getLast()));
+        assertEquals(1, greetings);
+        // It has its answer, so running it again costs nothing.
+        assertEquals("Done", agent(PLENTY, List.of(), transcript).run("ignored"));
+    }
+
+    @Test
+    void saysSoWhenToolsWereInterrupted() {
+        var transcript = new Transcript();
+        transcript.add(new SystemMessage("Be kind."), 0);
+        transcript.add(new UserMessage("Greet"), 0);
+        transcript.add(callTool("greet", ADA).getResult().getOutput(), 0);
+        assertEquals("Done", agent(PLENTY, List.of(c -> answer("Done")), transcript).run("ignored"));
+        assertTrue(lastResult(seen.getLast()).contains("interrupted"));
+        assertEquals(0, greetings);
+    }
+
+    @Test
+    void reportsAModelThatCannotBeUsedAsAStop() {
+        var e = assertThrows(AgentStoppedException.class, () -> agent(PLENTY, List.of(c -> {
+            throw new IllegalStateException("outer", new IllegalStateException("no network"));
+        })).run("x"));
+        assertEquals("The model could not be used: no network", e.getMessage());
     }
 }

@@ -23,6 +23,7 @@ import specloop.change.ChangeResult.Status;
 import specloop.harness.Agent;
 import specloop.harness.AgentListener;
 import specloop.harness.Limits;
+import specloop.harness.Transcript;
 import specloop.model.ScriptedModel;
 
 /** Checks the sample tasks themselves: a score means nothing if a task cannot be solved. */
@@ -36,7 +37,7 @@ class EvalTasksTest {
     static EvalRunner.Score run(EvalTask task, List<Function<List<Message>, ChatResponse>> steps) throws IOException {
         return new EvalRunner(question -> true).run(task,
                 tools -> new Agent(new ScriptedModel(steps), "x", tools, new Limits(20, 1), usage -> 0,
-                        AgentListener.SILENT));
+                        AgentListener.SILENT, new Transcript()));
     }
 
     static Function<List<Message>, ChatResponse> write(String name, String content) {

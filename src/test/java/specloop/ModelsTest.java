@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.sun.net.httpserver.HttpServer;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -14,16 +15,21 @@ import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.springframework.ai.chat.metadata.DefaultUsage;
 import org.springframework.ai.chat.metadata.Usage;
 import org.springframework.ai.tool.annotation.Tool;
 import org.springframework.mock.env.MockEnvironment;
 import specloop.harness.Agent;
 import specloop.harness.AgentListener;
+import specloop.harness.AgentStoppedException;
 import specloop.harness.Limits;
+import specloop.harness.Transcript;
 import specloop.model.Models;
 import specloop.model.Pricing;
 import specloop.model.Provider;
+import specloop.runs.Runs;
+import specloop.runs.Start;
 import specloop.tools.PlainText;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -80,10 +86,14 @@ class ModelsTest {
     }
 
     Agent agent(Provider provider) {
+        return agent(provider, new Transcript());
+    }
+
+    Agent agent(Provider provider, Transcript transcript) {
         String name = provider.defaultModel();
         return new Agent(new Models(settings).connect(provider, name), "Be brief.", List.of(new Clock()),
-                new Limits(5, 1), usage -> Pricing.cost(Provider.GEMINI, "gemini-3.5-flash-lite", usage),
-                AgentListener.SILENT);
+                new Limits(5, 1, 2_000_000), usage -> Pricing.cost(Provider.GEMINI, "gemini-3.5-flash-lite", usage),
+                AgentListener.SILENT, transcript);
     }
 
     static final String GEMINI_TOOL = """
@@ -178,5 +188,62 @@ class ModelsTest {
     static void assertUnknown(Provider provider, String model) {
         assertThrows(IllegalArgumentException.class,
                 () -> Pricing.cost(provider, model, new DefaultUsage(0, 0)));
+    }
+
+    @Test
+    void givesUpAfterAWhile() {
+        var busy = new Canned(429, "{\"error\":{\"code\":429,\"message\":\"Too many\",\"status\":\"X\"}}");
+        responses.addAll(List.of(busy, busy, busy, busy, busy, busy, busy, busy));
+        assertThrows(AgentStoppedException.class, () -> agent(Provider.GEMINI).run("x"));
+        assertEquals(1 + 3, requests.size()); // Google's own library would have tried more often.
+    }
+
+    static final Canned FAILURE = new Canned(400, "{\"error\":{\"code\":400,\"message\":\"Broken\",\"status\":\"X\"}}");
+
+    /** Stops after a tool was used, reads the log back from disk, and goes on. */
+    void continuesWithTheSameMessages(Provider provider, Canned tool, Canned answer, Path home) throws Exception {
+        settings.withProperty("specloop.home", home.toString());
+        var runs = new Runs(settings);
+        responses.addAll(List.of(tool, FAILURE, answer));
+        try (var log = runs.create("1", Start.simple(Start.Command.ASK, ".", "x", provider, "m", false))) {
+            assertThrows(AgentStoppedException.class, () -> agent(provider, log).run("What time is it?"));
+            log.end(false, "stopped");
+        }
+        try (var log = runs.reopen("1")) {
+            assertEquals("It is ten.", agent(provider, log).run("ignored"));
+        }
+        assertEquals(3, requests.size());
+        assertEquals(requests.get(1), requests.get(2)); // signatures included
+    }
+
+    @Test
+    void continuesAGeminiRunFromItsLog(@TempDir Path home) throws Exception {
+        continuesWithTheSameMessages(Provider.GEMINI, new Canned(200, GEMINI_TOOL),
+                new Canned(200, GEMINI_ANSWER), home);
+        assertTrue(requests.getLast().toString().contains("c2lnLTE="));
+    }
+
+    @Test
+    void continuesAClaudeRunFromItsLog(@TempDir Path home) throws Exception {
+        continuesWithTheSameMessages(Provider.OPENROUTER, new Canned(200, claude("tool_use", CLAUDE_CONTENT)),
+                new Canned(200, claude("end_turn", "[{\"type\":\"text\",\"text\":\"It is ten.\"}]")), home);
+        assertTrue(requests.getLast().toString().contains("sig-1"));
+    }
+
+    @Test
+    void doesNotWaitForALimitThatLastsAllDay() {
+        responses.add(new Canned(429, """
+                {"error":{"code":429,"message":"Quota exceeded","status":"RESOURCE_EXHAUSTED","details":[
+                  {"violations":[{"quotaId":"GenerateRequestsPerDayPerProjectPerModel-FreeTier"}]}]}}"""));
+        var e = assertThrows(AgentStoppedException.class, () -> agent(Provider.GEMINI).run("x"));
+        assertTrue(e.getMessage().contains("daily limit"));
+        assertEquals(1, requests.size());
+    }
+
+    @Test
+    void waitsAndTriesAgainInTheClaudeFormat() {
+        responses.add(new Canned(529, "{\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Busy\"}}"));
+        responses.add(new Canned(200, claude("end_turn", "[{\"type\":\"text\",\"text\":\"It is ten.\"}]")));
+        assertEquals("It is ten.", agent(Provider.OPENROUTER).run("x"));
     }
 }

@@ -4,9 +4,11 @@ import java.io.IOException;
 import java.nio.charset.CharacterCodingException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.Consumer;
 import org.springframework.ai.tool.annotation.Tool;
 import org.springframework.ai.tool.annotation.ToolParam;
 
@@ -16,8 +18,16 @@ public final class EditTools {
     private final Workspace workspace;
     private final Set<String> changed = new TreeSet<>();
 
-    public EditTools(Workspace workspace) {
+    private final Consumer<String> beforeWriting;
+
+    /**
+     * @param earlier files that were written before this run was continued
+     * @param beforeWriting told the name of each file, before it is touched
+     */
+    public EditTools(Workspace workspace, Collection<String> earlier, Consumer<String> beforeWriting) {
         this.workspace = workspace;
+        this.changed.addAll(earlier);
+        this.beforeWriting = beforeWriting;
     }
 
     /** Every file written so far, relative to the project. */
@@ -86,6 +96,9 @@ public final class EditTools {
     }
 
     private void write(Path file, String name, String content) {
+        if (!changed.contains(name)) {
+            beforeWriting.accept(name);
+        }
         try {
             Files.createDirectories(file.getParent());
             Files.writeString(file, content);

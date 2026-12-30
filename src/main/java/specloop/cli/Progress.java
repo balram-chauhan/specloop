@@ -18,6 +18,15 @@ record Progress(PrintStream out, boolean trace) implements AgentListener {
     }
 
     @Override
+    public void onNotes(long tokensBefore, String notes) {
+        out.printf("%n[notes] The conversation had %,d tokens, so the agent goes on from its own notes.%n",
+                tokensBefore);
+        if (trace) {
+            out.println(notes.indent(8).stripTrailing());
+        }
+    }
+
+    @Override
     public void onToolResult(String tool, String input, String result, boolean failed) {
         boolean shorten = !trace && input.length() > MAX_INPUT;
         out.printf("  tool: %s %s%n", tool, shorten ? input.substring(0, MAX_INPUT) + "..." : input);
