@@ -137,6 +137,7 @@ class ModelsTest {
         assertEquals(2, contents.get(2).at("/parts").size());
         assertEquals(List.of("alarm", "clock", "stopwatch"), requests.getFirst()
                 .at("/tools/0/functionDeclarations").valueStream().map(t -> t.at("/name").asString()).toList());
+        assertEquals(1.0, requests.getFirst().at("/generationConfig/temperature").asDouble());
         // Half the prompt from cache, and hidden reasoning counted as output.
         assertEquals(0.5 * 0.30 + 0.5 * 0.03 + 0.1 * 2.50, agent.spent(), 1e-9);
     }

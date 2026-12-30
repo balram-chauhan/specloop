@@ -129,7 +129,10 @@ public class Models {
         var client = connection.build();
         return GoogleGenAiChatModel.builder()
                 .genAiClient(client)
-                .options(GoogleGenAiChatOptions.builder().model(model).maxOutputTokens(MAX_OUTPUT).build())
+                .options(GoogleGenAiChatOptions.builder().model(model).maxOutputTokens(MAX_OUTPUT)
+                        // What Google recommends. Left out, Spring AI would send 0.7.
+                        .temperature(1.0)
+                        .build())
                 .retryTemplate(patient())
                 .build();
     }
