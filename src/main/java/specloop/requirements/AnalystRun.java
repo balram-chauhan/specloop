@@ -1,6 +1,7 @@
 package specloop.requirements;
 
 import java.io.IOException;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.function.Function;
 import specloop.harness.Agent;
@@ -39,9 +40,21 @@ public final class AnalystRun {
             Use a tool to save your result. After that, reply with one or two sentences.""";
 
     private final Store store;
+    private final Path code;
+    private final String about;
 
     public AnalystRun(Store store) {
+        this(store, store.root(), "");
+    }
+
+    /**
+     * @param code the folder to read, if the requirements are not kept with the code
+     * @param about how the code there is laid out, or an empty text
+     */
+    public AnalystRun(Store store, Path code, String about) {
         this.store = store;
+        this.code = code;
+        this.about = about;
     }
 
     /**
@@ -51,7 +64,7 @@ public final class AnalystRun {
      * @throws AgentStoppedException if it stopped early or saved nothing
      */
     public String run(String request, Function<List<?>, Agent> newAgent) throws IOException {
-        var reading = new ReadTools(new Workspace(store.root()));
+        var reading = new ReadTools(new Workspace(code));
         if (request.isBlank()) {
             return newAgent.apply(List.of(reading, new AnalystTools.Checking(store)))
                     .run(checkTask(), "save_questions");
@@ -107,8 +120,8 @@ public final class AnalystRun {
 
     private String current() throws IOException {
         var draft = store.draft();
-        return draft.requirements().all().isEmpty()
+        return (about.isEmpty() ? "" : about + "\n\n") + (draft.requirements().all().isEmpty()
                 ? "There are no requirements yet."
-                : "<requirements>\n" + Markdown.write(draft) + "</requirements>";
+                : "<requirements>\n" + Markdown.write(draft) + "</requirements>");
     }
 }

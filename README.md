@@ -1,14 +1,15 @@
 # specloop
 
 An open source tool that takes requirements, delivers tested code, and keeps the two in step.
-It was built in stages on Spring Boot and Spring AI, so that every part can be understood. All seven are
-done. These are the commands:
+It was built in stages on Spring Boot and Spring AI, so that every part can be understood. These are the
+commands:
 
 | Command | What it does |
 | --- | --- |
 | `requirements` | Turns what you want into requirements, and corrects them as often as you like |
 | `approve` | Accepts the requirements and commits them to your project |
 | `build` | Turns the approved requirements into reviewed code, on a branch of its own |
+| `epic` | Splits work that is too large for one pull request, also across several repositories |
 | `maintain` | Checks that requirements, code and tests still fit together, and proposes what to do if not |
 | `review` | Lets the reviewers look at any change |
 | `ask` | Answers a question about a code folder. It can only read |
@@ -184,6 +185,39 @@ To have only the reviewers look at something, commit it and name where it starte
 specloop review . --since main --test "./mvnw test"
 ```
 
+## Plan an epic
+
+An epic is too large for one pull request, and may need several repositories. It gets a folder of its own, next
+to them. Give each repository together with the command that runs its tests:
+
+```bash
+specloop epic new ../reset-password "Users can reset a forgotten password by mail" \
+    --repo ../api --test "./mvnw test" \
+    --repo ../web --test "npm test"
+```
+
+The analyst reads all of them and writes one set of requirements. Correct and approve it as for a single
+project, with the epic's folder: `requirements ../reset-password "..."`, then `approve ../reset-password`. Then:
+
+```bash
+specloop epic plan ../reset-password
+```
+
+An agent splits the epic into parts. Each part becomes one pull request: it changes one repository, can be
+tested by itself, and leaves everything working once it is merged. You can take the plan as it is. If you want
+the work to be split in another way, there are two ways to change it:
+
+```bash
+specloop epic plan ../reset-password "Put the database change into its own pull request"
+specloop epic show ../reset-password   # after you edited plan.md there: check it, free
+```
+
+`epic show` tells you if a part names an unknown repository, or if a point of the epic is in no part. If you
+approve other requirements later, `epic plan` without a comment brings the plan in line with them.
+
+The agents read the repositories as they were last committed on the branch you have checked out. Nothing in them
+is changed. **Building the parts and opening the pull requests comes next, and is not there yet.**
+
 ## Keep it in step
 
 Later, people change the code by hand, and tests break. From time to time, or after a pull, run:
@@ -292,6 +326,7 @@ contradictory ones, and changes made by hand, among others. Two more need `--yes
 | `tools` | What the agent can do, and the rules about which files it may touch |
 | `change` | Making a change in a separate copy, and checking it |
 | `requirements` | The requirements file, its ids, and the analyst |
+| `epic` | Work across several repositories, and how it is split into pull requests |
 | `delivery` | The build: what comes next, and when the work is done. Start with `Build.java` |
 | `review` | The reviewers and the verifier |
 | `maintenance` | Finding out what no longer fits together |
@@ -299,7 +334,7 @@ contradictory ones, and changes made by hand, among others. Two more need `--yes
 | `evals` | Scoring the agents |
 | `cli` | The commands |
 
-Walkthroughs: [stage 7](docs/stage-7.md), [stage 6](docs/stage-6.md), [stage 5](docs/stage-5.md), [stage 3](docs/stage-3.md), [stage 2](docs/stage-2.md), [stage 1](docs/stage-1.md)
+Walkthroughs: [stage 8](docs/stage-8.md), [stage 7](docs/stage-7.md), [stage 6](docs/stage-6.md), [stage 5](docs/stage-5.md), [stage 3](docs/stage-3.md), [stage 2](docs/stage-2.md), [stage 1](docs/stage-1.md)
 
 ## Publish a release
 

@@ -10,6 +10,7 @@ import picocli.CommandLine.Option;
 import picocli.CommandLine.Parameters;
 import specloop.change.Git;
 import specloop.delivery.Build.Status;
+import specloop.epic.Epic;
 import specloop.maintenance.HandMade;
 import specloop.maintenance.Maintenance;
 import specloop.requirements.Store;
@@ -58,6 +59,7 @@ final class MaintainCommand implements Callable<Integer> {
     @Override
     public Integer call() {
         try {
+            Epic.refuse(folder);
             if (check) {
                 return check();
             }

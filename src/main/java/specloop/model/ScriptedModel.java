@@ -134,6 +134,22 @@ public final class ScriptedModel implements ChatModel {
                 conversation -> answer("No problems.")));
     }
 
+    /** One part for each repository, all for the same points. */
+    public static ScriptedModel planDemo() {
+        return new ScriptedModel(List.of(
+                conversation -> callTool("save_plan", "{\"parts\":[%s]}".formatted(
+                        Pattern.compile("(?m)^- ([^.\\s]\\S*?)(?: \\(still empty\\))?(?:\\. What .*)?$")
+                                .matcher(conversation.get(1).getText().replaceFirst("(?s)<requirements>.*", ""))
+                                .results().map(repository -> """
+                                        {"title":"Demo in %1$s","repository":"%1$s","fulfils":[%2$s],\
+                                        "details":"Written by the stand-in.","points":["%1$s has a demo."]}"""
+                                        .formatted(repository.group(1), ids(conversation, "\"", ",")))
+                                .collect(Collectors.joining(",")))),
+                conversation -> answer("""
+                        This is the stand-in, not a real model, so this is no real plan. It has one part for each \
+                        repository.""")));
+    }
+
     /** The ids of all points that are in force, from the requirements in the task. */
     private static String ids(List<Message> conversation, String quote, String between) {
         String task = conversation.get(1).getText();

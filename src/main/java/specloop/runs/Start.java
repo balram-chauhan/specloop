@@ -22,6 +22,8 @@ public record Start(Command command, String folder, String task, Provider provid
         CHANGE,
         /** The analyst. An empty task means that it only checks. */
         REQUIREMENTS,
+        /** How an epic is split into pull requests. */
+        PLAN,
         /** Approved requirements to reviewed code. */
         BUILD,
         /** Whether requirements, code and tests still fit together. */
