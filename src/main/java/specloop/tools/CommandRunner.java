@@ -24,6 +24,9 @@ public final class CommandRunner {
     /** @param output the last part of what the command printed */
     public record Result(boolean passed, String output) {}
 
+    /** Two test runs at once could want the same port or database, and fail for no good reason. */
+    private static final Object ONE_AT_A_TIME = new Object();
+
     private final Path folder;
     private final Duration timeLimit;
 
@@ -32,7 +35,14 @@ public final class CommandRunner {
         this.timeLimit = timeLimit;
     }
 
+    /** Waits if another command is running. That does not count for the time limit. */
     public Result run(String command) {
+        synchronized (ONE_AT_A_TIME) {
+            return runNow(command);
+        }
+    }
+
+    private Result runNow(String command) {
         boolean windows = System.getProperty("os.name").startsWith("Windows");
         var builder = windows
                 ? new ProcessBuilder("cmd", "/c", command)

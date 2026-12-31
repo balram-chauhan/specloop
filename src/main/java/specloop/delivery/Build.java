@@ -110,9 +110,11 @@ public final class Build {
      *
      * @param about in words
      * @param tools for the architect and the developer, on top of the usual ones
+     * @param reviewed earlier work was reviewed when it was made. If nothing about it is changed now, checking
+     *     it is enough
      */
-    public record Context(String about, List<?> tools) {
-        public static final Context NONE = new Context("", List.of());
+    public record Context(String about, List<?> tools, boolean reviewed) {
+        public static final Context NONE = new Context("", List.of(), false);
     }
 
     private final Steps steps;
@@ -203,6 +205,7 @@ public final class Build {
         }
         var requirements = new Store(copy).approved();
         Work work;
+        String reviewed = null;
         if (job.from() == null) {
             checkTestsBefore(copy);
             work = buildNew(job, copy, requirements);
@@ -216,17 +219,20 @@ public final class Build {
                 all.addAll(Coverage.of(copy).problems(requirements));
                 return new Wishes(git.run("rev-parse", "HEAD"), all);
             });
+            if (context.reviewed() && job.comment().isBlank()) {
+                reviewed = wishes.commit();
+            }
             work = wishes.all().isEmpty() ? new Work(wishes.commit(), "") : fix(copy, requirements, wishes.all());
         }
 
         var known = new ArrayList<Judged>();
         for (int fixes = 0; ; fixes++) {
-            var checks = check(copy, requirements);
+            var checks = check(job, copy, requirements);
             var problems = new ArrayList<>(checks.problems());
             if (checks.allowed() && problems.isEmpty() && work.commit().equals(job.base())) {
                 return new Result(Status.NOTHING_TO_DO, problems, List.of(), "", fixes);
             }
-            if (checks.allowed() && problems.isEmpty()) {
+            if (checks.allowed() && problems.isEmpty() && !work.commit().equals(reviewed)) {
                 // Only now, so that no agent spends time on what a plain program can find.
                 var subject = new Review.Subject(job.root(), copy, job.base(), work.commit(), requirements,
                         List.copyOf(known));
@@ -358,9 +364,14 @@ public final class Build {
     }
 
     /** What a program can find out for certain: the tests, and the ids that they name. */
-    private Checks check(Path copy, Requirements requirements) throws IOException {
+    private Checks check(Job job, Path copy, Requirements requirements) throws IOException {
         return steps.step("checks", Checks.class, step -> {
             var problems = new ArrayList<>(Coverage.of(copy).problems(requirements));
+            String marked = new Git(copy).run("diff", "--name-only", "-G", "^(<<<<<<<|>>>>>>>) ", job.base(), "HEAD");
+            if (!marked.isEmpty()) {
+                problems.add("There are still conflict markers, such as <<<<<<<, in: "
+                        + String.join(", ", marked.lines().toList()));
+            }
             try {
                 var tests = new TestTool(new CommandRunner(copy, testTimeLimit), testCommand, approver).run();
                 if (!tests.passed()) {

@@ -177,17 +177,18 @@ public final class Epic {
         save(PLAN, plan.write(), reason);
     }
 
-    public Progress progress() throws IOException {
+    /** Several parts can be worked on at the same time, so this and the next two take turns. */
+    public synchronized Progress progress() throws IOException {
         return Progress.read(root);
     }
 
-    void save(Progress.Entry entry, String what) throws IOException {
+    synchronized void save(Progress.Entry entry, String what) throws IOException {
         save(Progress.FILE, progress().with(entry).write(), entry.part().id() + " " + what
                 + (entry.url() == null ? "" : "\n\n" + entry.url()));
     }
 
     /** The part counts as not started, so its text in the plan can be changed again. */
-    void forget(Progress.Entry entry, String what) throws IOException {
+    synchronized void forget(Progress.Entry entry, String what) throws IOException {
         save(Progress.FILE, progress().without(entry).write(), entry.part().id() + " " + what);
     }
 

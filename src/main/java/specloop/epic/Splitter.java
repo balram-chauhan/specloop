@@ -20,15 +20,20 @@ import specloop.tools.Workspace;
 public final class Splitter {
 
     public static final String INSTRUCTIONS = """
-            You split an approved epic into a series of pull requests. Agents will build them one after the \
-            other, and a person reviews and merges each before the next begins. You do not write the code.
+            You split an approved epic into a series of pull requests. Agents will build them, and a \
+            person reviews and merges each. You do not write the code.
 
             Read the code first. A pull request, called a part, changes exactly one repository. It should be \
             something that a person can review in one sitting: one idea, rarely more than about 400 changed \
             lines with its tests. Do not make parts smaller than that needs. Never split code from its tests.
 
-            Order the parts so that each builds only on those before it. After every single merge, all \
-            repositories must still work and be safe to release. So a service offers something new before \
+            Speed matters. Parts that do not need each other are built at the same time and merged in any order. \
+            So for each part, name those that must be merged before it can begin, and only those it really \
+            needs. It needs another part if it uses code from it, or if both would change the same lines. If a \
+            repository is still empty, one part sets it up and the others there come after it. Look for a split that \
+            leaves many parts independent, but not at the price of parts that make no sense by themselves.
+
+            After every single merge, all repositories must still work and be safe to release. So a service offers something new before \
             another repository uses it, and removes something old only after nobody uses it any more. \
             Something that is only half there must not be visible to users yet.
 
@@ -36,7 +41,8 @@ public final class Splitter {
             seen from outside the code, and an automatic test in that repository alone can check it, with \
             stand-ins for the others. Where two repositories meet, write the agreement down exactly, with \
             addresses, names of fields and error codes, and in the same words in both parts. The developer of one \
-            part does not see the others.
+            part may not see the others yet. If the agreement is exact, the two sides often need not wait for \
+            each other.
 
             If a repository has requirements of its own that a part makes untrue, list their ids as replaced.
 
@@ -105,6 +111,9 @@ public final class Splitter {
             @ToolParam(required = false, description = "Ids of points in that repository's own requirements.md that "
                     + "no longer hold afterwards.")
             List<String> replaces,
+            @ToolParam(required = false, description = "Titles of the parts that must be merged before this one can "
+                    + "begin. They must be above it in the list. Leave it out if it can begin at once.")
+            List<String> after,
             @ToolParam(description = "What to build and where, for a developer who has not seen your thoughts.")
             String details,
             @ToolParam(description = "What is true about the repository afterwards. Each can be checked by a test.")
@@ -123,8 +132,8 @@ public final class Splitter {
 
         @Tool(name = "save_plan", resultConverter = PlainText.class, description = "Saves the finished plan.")
         public String save(
-                @ToolParam(description = "All parts, in the order in which they must be merged. Parts that you "
-                        + "leave out are dropped.")
+                @ToolParam(description = "All parts. Those that others need come first. Parts that you leave "
+                        + "out are dropped.")
                 List<Proposed> parts) {
             if (parts == null || parts.isEmpty()) {
                 throw new ToolException("A plan needs at least one part.");
@@ -137,7 +146,7 @@ public final class Splitter {
                 }
             }
             try {
-                var plan = EpicPlan.withIds(keepStarted(parts.stream().map(PlanTool::part).toList()), before);
+                var plan = titlesToIds(EpicPlan.withIds(keepStarted(parts.stream().map(PlanTool::part).toList()), before));
                 var problems = plan.problems(epic);
                 if (!problems.isEmpty()) {
                     throw new ToolException("The plan is not saved yet. Put this right:\n- "
@@ -151,6 +160,14 @@ public final class Splitter {
             return "Saved.";
         }
 
+        /** A new part has no id that the model could know, so it names the others by title. */
+        private static EpicPlan titlesToIds(EpicPlan plan) {
+            return new EpicPlan(plan.parts().stream().map(p -> new Part(p.id(), p.title(), p.repository(), p.fulfils(),
+                    p.replaces(), p.after().stream().map(name -> plan.parts().stream()
+                            .filter(o -> o.title().equalsIgnoreCase(name)).map(Part::id).findFirst().orElse(name)).toList(),
+                    p.details(), p.points())).toList());
+        }
+
         /** Parts that were started do not depend on whether the model repeats them well. */
         private List<Part> keepStarted(List<Part> parts) throws IOException {
             var started = epic.progress().all().stream().map(Progress.Entry::part).toList();
@@ -162,7 +179,7 @@ public final class Splitter {
             String id = text(p.id());
             String title = text(p.title()).replaceFirst("^PART-\\d+\\s*:\\s*", "");
             return new Part(id.isEmpty() ? null : id, title, text(p.repository()), texts(p.fulfils()),
-                    texts(p.replaces()), details(p.details()), texts(p.points()));
+                    texts(p.replaces()), texts(p.after()), details(p.details()), texts(p.points()));
         }
 
         private static List<String> texts(List<String> all) {
@@ -178,7 +195,7 @@ public final class Splitter {
         /** In the file, a line that looks like a point, a heading or a field would be read as one. */
         private static String details(String text) {
             return text == null ? "" : text.lines().map(PlanTool::text)
-                    .map(line -> line.replaceFirst("^(Repository|Fulfils|Replaces):", "$1 -"))
+                    .map(line -> line.replaceFirst("^(Repository|Fulfils|Replaces|After):", "$1 -"))
                     .collect(Collectors.joining("\n")).replaceAll("\n{3,}", "\n\n").strip();
         }
     }

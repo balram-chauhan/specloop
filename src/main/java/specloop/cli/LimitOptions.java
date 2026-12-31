@@ -1,5 +1,6 @@
 package specloop.cli;
 
+import java.io.PrintStream;
 import picocli.CommandLine.Option;
 import specloop.harness.Limits;
 import specloop.model.Provider;
@@ -30,7 +31,11 @@ final class LimitOptions {
 
     /** Null unless the person wants to see the calls. */
     CallFiles calls() {
-        return showCalls ? new CallFiles(System.out) : null;
+        return calls(System.out);
+    }
+
+    CallFiles calls(PrintStream out) {
+        return showCalls ? new CallFiles(out) : null;
     }
 
     /** For all agents of a run that has several. */

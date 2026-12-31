@@ -8,8 +8,9 @@ public interface GitHub {
 
     /**
      * @param merged if not, a closed one was turned down
+     * @param conflict it cannot be merged, because the main branch changed the same lines
      */
-    record Pull(int number, String url, boolean closed, boolean merged) {}
+    record Pull(int number, String url, boolean closed, boolean merged, boolean conflict) {}
 
     /**
      * What a person wrote on a pull request.

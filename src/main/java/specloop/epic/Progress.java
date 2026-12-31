@@ -32,6 +32,7 @@ public record Progress(List<Entry> all) {
 
     /**
      * @param part as it was when the work began. Later changes in the plan do not reach it
+     * @param requirement the id of its points in the requirements of the repository, such as REQ-004
      * @param branch the branch on GitHub
      * @param run the build that is not finished yet, or null
      * @param pull the number of the pull request, or 0
@@ -39,26 +40,27 @@ public record Progress(List<Entry> all) {
      * @param seen the comments that were taken into account, by id
      * @param during the comments that the unfinished build is about
      */
-    public record Entry(Part part, State state, String branch, String run, int pull, String url, List<String> seen,
-            List<String> during) {
+    public record Entry(Part part, String requirement, State state, String branch, String run, int pull, String url,
+            List<String> seen, List<String> during) {
 
         Entry building(String newRun, List<String> comments) {
-            return new Entry(part, state, branch, newRun, pull, url, seen, comments);
+            return new Entry(part, requirement, state, branch, newRun, pull, url, seen, comments);
         }
 
         /** The unfinished build came to nothing, so its comments are still to do. */
         Entry withoutRun() {
-            return new Entry(part, state, branch, null, pull, url, seen, List.of());
+            return new Entry(part, requirement, state, branch, null, pull, url, seen, List.of());
         }
 
         Entry open(GitHub.Pull opened) {
             var all = new ArrayList<>(seen);
             all.addAll(during);
-            return new Entry(part, State.OPEN, branch, null, opened.number(), opened.url(), List.copyOf(all), List.of());
+            return new Entry(part, requirement, State.OPEN, branch, null, opened.number(), opened.url(),
+                    List.copyOf(all), List.of());
         }
 
         Entry merged() {
-            return new Entry(part, State.MERGED, branch, null, pull, url, seen, List.of());
+            return new Entry(part, requirement, State.MERGED, branch, null, pull, url, seen, List.of());
         }
     }
 
@@ -83,9 +85,8 @@ public record Progress(List<Entry> all) {
         return all.stream().filter(e -> e.part().id().equals(part)).findFirst().orElse(null);
     }
 
-    /** The part that is being worked on, or null. There is never more than one. */
-    Entry current() {
-        return all.stream().filter(e -> e.state() != State.MERGED).findFirst().orElse(null);
+    boolean isMerged(String part) {
+        return of(part) != null && of(part).state() == State.MERGED;
     }
 
     Progress with(Entry entry) {

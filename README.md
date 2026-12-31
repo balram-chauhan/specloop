@@ -204,7 +204,7 @@ specloop epic plan ../reset-password
 ```
 
 An agent splits the epic into parts. Each part becomes one pull request: it changes one repository, can be
-tested by itself, and leaves everything working once it is merged. You can take the plan as it is. If you want
+tested by itself, and leaves everything working once it is merged. The plan also says which parts need others, under "After". You can take the plan as it is. If you want
 the work to be split in another way, there are two ways to change it:
 
 ```bash
@@ -224,10 +224,16 @@ specloop epic run ../reset-password
 
 It asks once before it starts. From then on, you only decide on pull requests:
 
-1. It builds the first part, with the same tests and reviewers as `build`, and opens a pull request.
-2. **Merge it**, and it starts the next part from there. **Or comment** on it or on a line, and it changes the
-   pull request and answers. Start a comment with `note:` if it is not for the agent.
-3. When the last part is merged, the epic is done.
+1. It builds all parts that do not need others, at the same time, with the same tests and reviewers as `build`. Each
+   gets a pull request as soon as it is ready.
+2. **Merge one**, and the parts that were only waiting for it begin. **Or comment** on it or on a line, and it changes
+   the pull request and answers. Start a comment with `note:` if it is not for the agent.
+3. If a merge puts another open pull request in conflict, it brings that one up to date by itself.
+4. When the last part is merged, the epic is done.
+
+Three parts are built at the same time. `--parallel 5` changes that. On a free plan with few calls a minute, use
+`--parallel 1`: the pull requests still do not wait for each other. Tests always run one at a time, because two
+runs could want the same port or database.
 
 If you skip `epic plan`, `epic run` makes the plan itself. You can push commits to the branch of a pull request.
 They are kept, and the next change builds on them. You can also change the parts in `plan.md` that were not started.
@@ -237,7 +243,7 @@ You can stop with Ctrl+C at any time and use `epic run` again later. `--no-wait`
 `epic show` tells you where everything is.
 
 > `epic run` runs code that agents wrote, without asking each time, and pushes and comments with your GitHub
-> account. Each build stops at $2.00 unless you set `--max-cost`. In a public repository, it only listens to the
+> account. Each build stops at $2.00 unless you set `--max-cost`, and there is no limit for the whole epic. In a public repository, it only listens to the
 > owner, members of the organization and invited people. It has no way to merge.
 
 Everything starts from the main branch on GitHub. The files and branches you are working on are not touched.

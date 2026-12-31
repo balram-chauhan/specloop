@@ -14,7 +14,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.DisabledOnOs;
@@ -27,6 +31,7 @@ import specloop.epic.Delivery;
 import specloop.epic.Delivery.Outcome;
 import specloop.epic.Epic;
 import specloop.epic.GitHub;
+import specloop.epic.Part;
 import specloop.epic.Progress.State;
 import specloop.epic.Repository;
 import specloop.model.Provider;
@@ -44,7 +49,7 @@ class DeliveryTest {
     Runs runs;
     RoleScripts scripts;
     FakeGitHub gitHub = new FakeGitHub();
-    List<String> said = new ArrayList<>();
+    List<String> said = Collections.synchronizedList(new ArrayList<>());
     String test = "true";
 
     /** Keeps pull requests in memory. The branches are real, in a repository next to the clone. */
@@ -61,19 +66,19 @@ class DeliveryTest {
         public void checkAccess(Repository repository) {}
 
         @Override
-        public Pull find(Repository repository, String branch) {
+        public synchronized Pull find(Repository repository, String branch) {
             int i = branches.indexOf(branch);
             return i < 0 ? null : pulls.get(i);
         }
 
         @Override
-        public Pull open(Repository repository, String branch, String title, String text, boolean draft)
+        public synchronized Pull open(Repository repository, String branch, String title, String text, boolean draft)
                 throws IOException {
             if (down) {
                 throw new Problem("Down");
             }
             assertTrue(server(repository.name()).succeeds("rev-parse", "--verify", "refs/heads/" + branch));
-            pulls.add(new Pull(pulls.size() + 1, "url/" + (pulls.size() + 1), false, false));
+            pulls.add(new Pull(pulls.size() + 1, "url/" + (pulls.size() + 1), false, false, false));
             branches.add(branch);
             texts.add(text);
             drafts.add(draft);
@@ -82,7 +87,11 @@ class DeliveryTest {
 
         @Override
         public Pull look(Repository repository, int number) {
-            return pulls.get(number - 1);
+            var pull = pulls.get(number - 1);
+            var server = server(repository.name());
+            // As on GitHub, a person sees whether it can be merged.
+            return new Pull(number, pull.url(), pull.closed(), pull.merged(), !pull.closed() && !server.succeeds(
+                    "merge-tree", "--write-tree", "main", branches.get(number - 1)));
         }
 
         @Override
@@ -95,9 +104,8 @@ class DeliveryTest {
             replies.add(text);
         }
 
-        void close(boolean merge) {
-            var last = pulls.getLast();
-            pulls.set(pulls.size() - 1, new Pull(last.number(), last.url(), true, merge));
+        void close(int number, boolean merge) {
+            pulls.set(number - 1, new Pull(number, pulls.get(number - 1).url(), true, merge, false));
         }
     }
 
@@ -114,7 +122,7 @@ class DeliveryTest {
         }
 
         @Override
-        public void work(String run, Build.Context context, Delivery.Then then) throws IOException {
+        public void work(String run, Part part, Build.Context context, Delivery.Then then) throws IOException {
             try (var log = runs.reopen(run)) {
                 var start = log.start();
                 var job = new Build.Job(Path.of(start.folder()), start.base(), start.branch(), start.from(), start.task());
@@ -154,6 +162,7 @@ class DeliveryTest {
 
                 Repository: web
                 Fulfils: REQ-001.1
+                After: PART-1
 
                 - The form sends POST /reset
                 """);
@@ -188,12 +197,18 @@ class DeliveryTest {
 
     /** Merges the open pull request, as the person would do on the website. */
     void merge(String name) {
-        server(name).run("update-ref", "refs/heads/main", "refs/heads/" + gitHub.branches.getLast());
-        gitHub.close(true);
+        merge(name, gitHub.pulls.size());
+    }
+
+    void merge(String name, int number) {
+        String branch = gitHub.branches.get(number - 1);
+        assertTrue(server(name).succeeds("merge-base", "--is-ancestor", "main", branch));
+        server(name).run("update-ref", "refs/heads/main", "refs/heads/" + branch);
+        gitHub.close(number, true);
     }
 
     Outcome run() throws IOException {
-        return new Delivery(epic, builds, gitHub, said::add).run(entry -> false);
+        return new Delivery(epic, builds, gitHub, 3, said::add).run(null);
     }
 
     State state(String part) throws IOException {
@@ -312,7 +327,7 @@ class DeliveryTest {
     void beginsAgainAfterItWasTurnedDown() throws IOException {
         scripts.developer(BuildTest.writes("api-test.txt", "REQ-001.1"));
         run();
-        gitHub.close(false);
+        gitHub.close(1, false);
         assertTrue(assertThrows(IllegalArgumentException.class, this::run).getMessage().contains("closed without a merge"));
         assertNull(state("PART-1"));
         scripts.developer(BuildTest.writes("api-test.txt", "REQ-001.1 again"));
@@ -350,7 +365,140 @@ class DeliveryTest {
         plan(text.replace("Use the mailer.", "Use another."));
         assertTrue(epic.plan().problems(epic).getFirst().contains("was started with another text"));
         plan(text.substring(text.indexOf("## PART-2")));
-        assertTrue(epic.plan().problems(epic).getFirst().contains("PART-1 (Send the mail) was started already"));
+        assertTrue(epic.plan().problems(epic).toString().contains("PART-1 (Send the mail) was started already"));
+    }
+
+    /** Three parts of the same repository. The first two are independent, and the third needs the first. */
+    void planThree() throws IOException {
+        plan("""
+                ## PART-1: One
+
+                Repository: api
+                Fulfils: REQ-001.1
+
+                - Does one
+
+                ## PART-2: Two
+
+                Repository: api
+                Fulfils: REQ-001.1
+
+                - Does two
+
+                ## PART-3: Three
+
+                Repository: api
+                Fulfils: REQ-001.1
+                After: PART-1
+
+                - Does three
+                """);
+    }
+
+    /** Writes a test for whatever points are in the requirements that it gets, into a file of its own. */
+    void developFor(CountDownLatch together) {
+        scripts.developer(List.of(c -> {
+            together.countDown();
+            try {
+                assertTrue(together.await(20, TimeUnit.SECONDS), "They do not work at the same time.");
+            } catch (InterruptedException e) {
+                throw new IllegalStateException(e);
+            }
+            String task = c.get(1).getText();
+            var ids = Pattern.compile("(?m)^- (REQ-\\d+\\.\\d+): Does (\\w+)").matcher(task).results()
+                    .toList();
+            var last = ids.getLast();
+            return callTool("write_file", "{\"path\":\"" + last.group(2) + "-test.txt\",\"content\":\""
+                    + last.group(1) + "\"}");
+        }, c -> answer("Done")));
+    }
+
+    @Test
+    void buildsIndependentPartsAtTheSameTimeAndTheOthersAsSoonAsPossible() throws IOException {
+        planThree();
+        var together = new CountDownLatch(2);
+        developFor(together);
+        developFor(together);
+        assertEquals(Outcome.WAITING, run());
+        assertEquals(2, gitHub.pulls.size());
+        assertNull(state("PART-3"));
+        assertEquals(List.of("REQ-001", "REQ-002"),
+                epic.progress().all().stream().map(e -> e.requirement()).toList());
+        assertTrue(scripts.asked("Others are building this at the same time"));
+
+        // The first one is merged. That is enough for the third, and the second is brought up to date by itself.
+        int first = gitHub.branches.indexOf("specloop/My-epic-part-1") + 1;
+        int second = 3 - first;
+        merge("api", first);
+        developFor(new CountDownLatch(1));
+        int asked = scripts.conversations.size();
+        assertEquals(Outcome.WAITING, run());
+        assertEquals(State.OPEN, state("PART-3"));
+        assertEquals(1, gitHub.replies.size());
+        assertEquals(4, scripts.conversations.size() - asked); // All for the third: nobody reviewed the second again.
+        String branch = gitHub.branches.get(second - 1);
+        assertEquals("REQ-001.1: Does one\nREQ-002.1: Does two", points("api", branch));
+        assertEquals("REQ-001.1: Does one\nREQ-003.1: Does three", points("api", gitHub.branches.getLast()));
+
+        merge("api", second);
+        run();
+        merge("api", 3);
+        assertEquals(Outcome.DONE, run());
+        assertEquals("REQ-001.1: Does one\nREQ-002.1: Does two\nREQ-003.1: Does three", points("api", "main"));
+        assertEquals(1, new Git(home.resolve("api")).run("worktree", "list").lines().count());
+        assertEquals("main", new Git(home.resolve("api")).run("branch", "--format=%(refname:short)"));
+    }
+
+    String points(String name, String branch) {
+        return String.join("\n", server(name).run("show", branch + ":requirements.md").lines()
+                .filter(line -> line.startsWith("- ")).map(line -> line.substring(2)).toList());
+    }
+
+    @Test
+    void aDeveloperSolvesConflictsInTheCode() throws IOException {
+        planThree();
+        plan(epic.plan().write().replaceFirst("(?s)## PART-3.*", ""));
+        for (int i = 0; i < 2; i++) {
+            scripts.developer(List.of(c -> {
+                String id = c.get(1).getText().contains("REQ-002.1: ") ? "REQ-002.1" : "REQ-001.1";
+                return callTool("write_file", "{\"path\":\"api-test.txt\",\"content\":\"" + id + "\"}");
+            }, c -> answer("Done")));
+        }
+        run();
+        int first = gitHub.branches.indexOf("specloop/My-epic-part-1") + 1;
+        merge("api", first);
+        // The first attempt leaves a marker behind, and that is noticed.
+        scripts.developer(BuildTest.writes("api-test.txt", "<<<<<<< HEAD\nREQ-001.1 REQ-002.1"));
+        scripts.developer(BuildTest.writes("api-test.txt", "REQ-001.1 REQ-002.1"));
+        run();
+        assertTrue(scripts.asked("remove the markers: api-test.txt"));
+        assertTrue(scripts.asked("There are still conflict markers, such as <<<<<<<, in: api-test.txt"));
+        assertEquals("REQ-001.1 REQ-002.1", server("api").run("show", gitHub.branches.get(2 - first) + ":api-test.txt"));
+        merge("api", 3 - first);
+        assertEquals(Outcome.DONE, run());
+    }
+
+    @Test
+    void finishesTheOthersWhenOneFails() throws IOException {
+        planThree();
+        developFor(new CountDownLatch(1)); // The other one has no script, so it writes nothing.
+        assertThrows(IllegalArgumentException.class, this::run);
+        assertEquals(1, gitHub.pulls.size());
+        assertEquals(1, epic.progress().all().size());
+    }
+
+    @Test
+    void waitsAndGoesOnByItself() throws IOException {
+        scripts.developer(BuildTest.writes("api-test.txt", "REQ-001.1"));
+        scripts.developer(BuildTest.writes("web-test.txt", "REQ-001.1"));
+        var outcome = new Delivery(epic, builds, gitHub, 3, text -> {
+            said.add(text);
+            if (text.startsWith("Waiting for you")) {
+                merge(gitHub.pulls.size() == 1 ? "api" : "web");
+            }
+        }).run(Duration.ofMillis(20));
+        assertEquals(Outcome.DONE, outcome);
+        assertEquals(2, gitHub.pulls.size());
     }
 
     @Test

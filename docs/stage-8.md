@@ -2,7 +2,7 @@
 
 `build` puts everything on one branch of one repository. That is too much to review for an epic, and an epic
 often needs a service and a website at the same time. This stage splits an epic into pull requests.
-[Stage 9](stage-9.md) builds them one after the other. Allow about 25 minutes. Start with a free run:
+[Stage 9](stage-9.md) builds them. Allow about 25 minutes. Start with a free run:
 
 ```bash
 for name in api web; do
@@ -30,6 +30,8 @@ Read `INSTRUCTIONS`. Three of its rules carry the most weight:
 
 - **One repository for each part**, because a pull request cannot span two.
 - **Everything works after every merge.** So the service offers something new before the website uses it.
+- **Independent parts are built at the same time.** So the agent must say which part needs which, and only where it is
+  true. Each `After:` that is not needed makes the epic slower.
 - **Agreements are written down exactly, in both parts.** The developer of the website never sees the
   conversation of the developer of the service. If the plan only says "calls the reset service", the two will
   guess differently, and the tests on both sides will still pass.
@@ -59,6 +61,6 @@ steps in between are only yours if you want them to be.
 
 ## Try it yourself
 
-1. Move `PART-2` above `PART-1` in `plan.md` and run `epic show`. Then delete one of them. What does it say?
+1. Write `After: PART-2` into `PART-1` in `plan.md` and run `epic show`. Then delete one of them. What does it say?
 2. Plan something real for two of your own repositories. Would you have split it the same way? If not, say so with
    `epic plan <folder> "..."`.

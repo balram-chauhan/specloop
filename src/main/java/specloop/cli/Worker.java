@@ -1,6 +1,7 @@
 package specloop.cli;
 
 import java.io.IOException;
+import java.io.PrintStream;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
@@ -209,20 +210,20 @@ final class Worker {
 
     /** One build for an epic. What happens with the result is up to the epic. */
     void part(RunLog log, ChatModel model, CallFiles calls, LimitOptions limits, Build.Context context,
-            Delivery.Then then) throws IOException {
+            Delivery.Then then, PrintStream out) throws IOException {
         Start start = log.start();
-        System.out.println("Run " + log.id());
+        out.println("Run " + log.id());
         if (calls != null) {
             calls.saveIn(log.folder());
         }
-        var steps = steps(log, model, limits);
+        var steps = steps(log, model, limits, out);
         // The task of a new part is only its title. Later, it is what the person said about the result.
         var job = new Build.Job(Path.of(start.folder()), start.base(), start.branch(), start.from(),
                 start.from() == null ? "" : start.task());
         try {
             var result = new Build(steps, start.test(), Duration.ofMinutes(start.testMinutes()), question -> true,
                     context).run(job);
-            System.out.printf("%nModel calls: %d. Cost: $%.4f.%n", steps.calls(), steps.spent());
+            out.printf("Model calls: %d. Cost: $%.4f.%n", steps.calls(), steps.spent());
             then.accept(job, result);
             log.end(true, result.status() + ". " + result.report());
         } catch (IOException | RuntimeException e) {
@@ -274,22 +275,26 @@ final class Worker {
     }
 
     private static Steps steps(RunLog log, ChatModel model, LimitOptions limits) {
+        return steps(log, model, limits, System.out);
+    }
+
+    private static Steps steps(RunLog log, ChatModel model, LimitOptions limits, PrintStream out) {
         return new Steps(log, (instructions, tools, stepLog, dollars) ->
-                agent(stepLog, model, instructions, tools, limits, limits.of(log.start().provider(), dollars)),
-                limits.total(), name -> System.out.println("\n===== " + name.replace('-', ' ') + " ====="));
+                agent(stepLog, model, instructions, tools, limits, limits.of(log.start().provider(), dollars), out),
+                limits.total(), name -> out.println("\n===== " + name.replace('-', ' ') + " ====="));
     }
 
     private static Agent agent(RunLog log, ChatModel model, String instructions, List<?> tools,
             LimitOptions options) {
-        return agent(log, model, instructions, tools, options, options.of(log.start().provider()));
+        return agent(log, model, instructions, tools, options, options.of(log.start().provider()), System.out);
     }
 
     private static Agent agent(RunLog log, ChatModel model, String instructions, List<?> tools,
-            LimitOptions options, Limits limits) {
+            LimitOptions options, Limits limits, PrintStream out) {
         Start start = log.start();
         return new Agent(model, instructions, tools, limits,
                 ModelOptions.pricing(start.provider(), start.model()),
-                AgentListener.both(log, new Progress(System.out, options.trace)), log);
+                AgentListener.both(log, new Progress(out, options.trace)), log);
     }
 
     private static void offerToContinue(RunLog log) {

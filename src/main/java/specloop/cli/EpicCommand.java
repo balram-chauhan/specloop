@@ -18,7 +18,7 @@ import specloop.delivery.Build;
 import specloop.epic.Delivery;
 import specloop.epic.Epic;
 import specloop.epic.GhCommand;
-import specloop.epic.Progress;
+import specloop.epic.Part;
 import specloop.epic.Repository;
 import specloop.harness.AgentStoppedException;
 import specloop.requirements.Store;
@@ -181,8 +181,8 @@ final class EpicCommand implements Runnable {
     }
 
     @Command(name = "run", mixinStandardHelpOptions = true,
-            description = "Build the parts of the epic one after the other. Opens a pull request for each, waits "
-                    + "until you merge it, and goes on. To continue after a stop, run it again.")
+            description = "Build the parts of the epic, several at a time, and open a pull request for each. "
+                    + "Goes on as you merge. To continue after a stop, run it again.")
     static final class Run implements Callable<Integer> {
 
         @Parameters(index = "0", description = "The folder of the epic.")
@@ -190,6 +190,10 @@ final class EpicCommand implements Runnable {
 
         @Option(names = "--no-wait", description = "Do what can be done now, and end instead of waiting for you.")
         boolean noWait;
+
+        @Option(names = "--parallel", defaultValue = "3", description = "How many parts to build at the same time. "
+                + "Use 1 if your model allows only a few calls a minute. Default: ${DEFAULT-VALUE}.")
+        int parallel;
 
         @Option(names = "--every", defaultValue = "60",
                 description = "How many seconds to wait between two looks at a pull request. Default: ${DEFAULT-VALUE}.")
@@ -220,6 +224,9 @@ final class EpicCommand implements Runnable {
                 if (every < 5) {
                     throw new IllegalArgumentException("--every must be at least 5 seconds.");
                 }
+                if (parallel < 1) {
+                    throw new IllegalArgumentException("--parallel must be at least 1.");
+                }
                 limits.of(options.provider);
                 var epic = Epic.open(folder);
                 if (epic.approved().all().isEmpty()) {
@@ -246,8 +253,12 @@ final class EpicCommand implements Runnable {
         }
 
         private int deliver(Epic epic, GhCommand gitHub) throws IOException {
-            var outcome = new Delivery(epic, new Builds(), gitHub, text -> System.out.println("\n>> " + text))
-                    .run(this::waitFor);
+            if (!noWait) {
+                System.out.println("\nYou can stop with Ctrl+C at any time, and use epic run again later.");
+            }
+            var outcome = new Delivery(epic, new Builds(), gitHub, parallel,
+                    text -> System.out.println("\n>> " + text + "\n"))
+                    .run(noWait ? null : Duration.ofSeconds(every));
             if (outcome == Delivery.Outcome.DONE) {
                 System.out.println("\nThe epic is done: every part is merged.");
             } else {
@@ -272,31 +283,12 @@ final class EpicCommand implements Runnable {
                     + "and\nwith your access to this computer:\n");
             epic.repositories().forEach(r -> System.out.printf("  in %s: push branches, open pull requests, and run "
                     + "code that agents wrote, with: %s%n", r.name(), r.test()));
-            System.out.printf("%nIt never merges. Each build stops at $%.2f.%nStart? [y/N]: ", limits.total());
+            System.out.printf("%nIt never merges. Each build stops at $%.2f, and up to %d work at the same time."
+                    + "%nStart? [y/N]: ", limits.total(), parallel);
             System.out.flush();
             var in = new Scanner(System.in);
             String answer = in.hasNextLine() ? in.nextLine().strip().toLowerCase(Locale.ROOT) : "";
             return answer.equals("y") || answer.equals("yes");
-        }
-
-        private String waitingFor;
-
-        private boolean waitFor(Progress.Entry entry) {
-            if (noWait) {
-                return false;
-            }
-            if (!entry.url().equals(waitingFor)) {
-                waitingFor = entry.url();
-                System.out.println("\nWaiting for you to merge or comment: " + entry.url()
-                        + "\nYou can stop with Ctrl+C and use epic run again later.");
-            }
-            try {
-                Thread.sleep(Duration.ofSeconds(every));
-                return true;
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                return false;
-            }
         }
 
         /** Every build is a run like any other, so it can be looked at with the runs command. */
@@ -314,11 +306,13 @@ final class EpicCommand implements Runnable {
             }
 
             @Override
-            public void work(String run, Build.Context context, Delivery.Then then) throws IOException {
-                var calls = limits.calls();
+            public void work(String run, Part part, Build.Context context, Delivery.Then then)
+                    throws IOException {
+                var out = LabelledOutput.of(System.out, "[" + part.id() + "] ");
+                var calls = limits.calls(out);
                 var model = worker.connect(runs.get(run).start(), calls);
                 try (var log = runs.reopen(run)) {
-                    worker.part(log, model, calls, limits, context, then);
+                    worker.part(log, model, calls, limits, context, then, out);
                 }
             }
 
@@ -342,13 +336,14 @@ final class EpicCommand implements Runnable {
             System.out.println("\nThere is no plan yet. Next: epic plan <folder>");
             return 1;
         }
-        System.out.println("\nPull requests, in this order:\n");
+        System.out.println("\nPull requests. Those without \"after\" can be built at the same time:\n");
         for (int i = 0; i < parts.size(); i++) {
             var part = parts.get(i);
             var started = progress.of(part.id());
             System.out.printf("%2d. %s  %s%n    in %s, %d %s, for %s%s%n", i + 1, part.id(), part.title(),
                     part.repository(), part.points().size(), part.points().size() == 1 ? "point" : "points",
-                    String.join(", ", part.fulfils()), started == null ? "" : "\n    " + switch (started.state()) {
+                    String.join(", ", part.fulfils()), started == null
+                            ? part.after().isEmpty() ? "" : "\n    after " + String.join(", ", part.after()) : "\n    " + switch (started.state()) {
                         case BUILDING -> "being built";
                         case OPEN -> "waiting for you: " + started.url();
                         case MERGED -> "merged: " + started.url();

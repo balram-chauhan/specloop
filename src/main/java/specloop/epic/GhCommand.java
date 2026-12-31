@@ -90,7 +90,9 @@ public final class GhCommand implements GitHub {
         // Lists leave out "merged", but always have the time.
         return new Pull(pull.path("number").asInt(), pull.path("html_url").asString(""),
                 pull.path("state").asString("").equals("closed"), !pull.path("merged_at").isNull()
-                        && !pull.path("merged_at").isMissingNode());
+                        && !pull.path("merged_at").isMissingNode(),
+                // Missing or null as long as GitHub has not worked it out.
+                pull.path("mergeable").isBoolean() && !pull.path("mergeable").asBoolean());
     }
 
     @Override

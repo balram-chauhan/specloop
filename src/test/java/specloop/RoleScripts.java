@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Deque;
 import java.util.List;
 import java.util.function.Function;
@@ -36,7 +37,7 @@ public final class RoleScripts {
     private final Deque<List<Function<List<Message>, ChatResponse>>> verifiers = new ArrayDeque<>();
     private final Deque<List<Function<List<Message>, ChatResponse>>> analysts = new ArrayDeque<>();
     /** The instructions and the task of every agent, in order. */
-    public final List<String> conversations = new ArrayList<>();
+    public final List<String> conversations = Collections.synchronizedList(new ArrayList<>());
     public double dollarsPerCall;
 
     public RoleScripts(Path home) throws IOException {
@@ -74,7 +75,7 @@ public final class RoleScripts {
         return conversations.stream().anyMatch(c -> c.contains(text));
     }
 
-    private List<Function<List<Message>, ChatResponse>> script(String instructions) {
+    private synchronized List<Function<List<Message>, ChatResponse>> script(String instructions) {
         List<Function<List<Message>, ChatResponse>> script;
         if (instructions.startsWith("You are an architect")) {
             script = List.of(c -> callTool("save_plan", """

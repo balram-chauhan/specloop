@@ -10,7 +10,7 @@ import java.util.stream.Stream;
 import specloop.requirements.Criterion;
 
 /**
- * An epic as a series of pull requests, in the order in which they are made. It is a file that a person can
+ * An epic as a series of pull requests. Those that do not need each other are made at the same time. It is a file that a person can
  * edit, so everything about it is checked here, whoever wrote it.
  */
 public record EpicPlan(List<Part> parts) {
@@ -20,10 +20,11 @@ public record EpicPlan(List<Part> parts) {
 
     private static final String TITLE = "# Plan";
     private static final String NOTE = """
-            <!-- Each part becomes one pull request, from top to bottom. Change anything you like: words, order,
-                 or whole parts. A new part needs no id. Then check it with: specloop epic show -->""";
+            <!-- Each part becomes one pull request. It begins when the parts under "After" are merged, or at once if
+                 there are none. Change anything you like: words, order, or whole parts. A new part needs no id.
+                 Then check it with: specloop epic show -->""";
     private static final Pattern HEADING = Pattern.compile("(?:(PART-(\\d{1,6}))\\s*:\\s*)?(.*)");
-    private static final Pattern FIELD = Pattern.compile("(Repository|Fulfils|Replaces):\\s*(.*)");
+    private static final Pattern FIELD = Pattern.compile("(Repository|Fulfils|Replaces|After):\\s*(.*)");
 
     public String write() {
         var out = new StringBuilder(TITLE).append("\n\n").append(NOTE).append("\n");
@@ -33,6 +34,9 @@ public record EpicPlan(List<Part> parts) {
             out.append("Fulfils: ").append(String.join(", ", part.fulfils())).append("\n");
             if (!part.replaces().isEmpty()) {
                 out.append("Replaces: ").append(String.join(", ", part.replaces())).append("\n");
+            }
+            if (!part.after().isEmpty()) {
+                out.append("After: ").append(String.join(", ", part.after())).append("\n");
             }
             if (!part.details().isEmpty()) {
                 out.append("\n").append(part.details()).append("\n");
@@ -50,6 +54,7 @@ public record EpicPlan(List<Part> parts) {
         String repository = "";
         List<String> fulfils = List.of();
         List<String> replaces = List.of();
+        List<String> after = List.of();
         final StringBuilder details = new StringBuilder();
         final List<String> points = new ArrayList<>();
 
@@ -61,7 +66,7 @@ public record EpicPlan(List<Part> parts) {
         }
 
         Part part() {
-            return new Part(id, title, repository, fulfils, replaces, details.toString(), List.copyOf(points));
+            return new Part(id, title, repository, fulfils, replaces, after, details.toString(), List.copyOf(points));
         }
     }
 
@@ -105,6 +110,7 @@ public record EpicPlan(List<Part> parts) {
             } else if (current.details.isEmpty() && field.matches()) {
                 switch (field.group(1)) {
                     case "Repository" -> current.repository = field.group(2);
+                    case "After" -> current.after = list(field.group(2));
                     case "Fulfils" -> current.fulfils = list(field.group(2));
                     default -> current.replaces = list(field.group(2));
                 }
@@ -131,7 +137,7 @@ public record EpicPlan(List<Part> parts) {
         var all = new ArrayList<Part>();
         for (Part p : parts) {
             all.add(p.id() != null ? p : new Part("PART-" + ++next, p.title(), p.repository(), p.fulfils(),
-                    p.replaces(), p.details(), p.points()));
+                    p.replaces(), p.after(), p.details(), p.points()));
         }
         return new EpicPlan(List.copyOf(all));
     }
@@ -162,6 +168,11 @@ public record EpicPlan(List<Part> parts) {
                             + "it changed, comment on its pull request, or add a new part.");
                 }
                 continue; // Everything else was checked before it began, and may be different by now.
+            }
+            for (String id : part.after()) {
+                if (id.equals(part.id()) || !ids.contains(id)) {
+                    problems.add(name + " comes after " + id + ", but there is no such part above it.");
+                }
             }
             if (part.title().isBlank()) {
                 problems.add(name + " needs a title.");
