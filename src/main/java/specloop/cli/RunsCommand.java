@@ -66,6 +66,7 @@ final class RunsCommand implements Callable<Integer> {
     static String describe(Start start) {
         return !start.task().isEmpty() ? start.task() : switch (start.command()) {
             case REQUIREMENTS -> "(check of the edited draft)";
+            case PLAN -> "(the plan of an epic)";
             case BUILD -> "(the approved requirements)";
             case MAINTAIN -> "(maintenance)";
             default -> "";

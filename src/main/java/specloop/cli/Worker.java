@@ -5,6 +5,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Scanner;
+import java.util.function.Function;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.stereotype.Component;
 import specloop.change.ChangeResult;
@@ -12,6 +13,8 @@ import specloop.change.ChangeRun;
 import specloop.change.Git;
 import specloop.change.WorkingCopy;
 import specloop.delivery.Build;
+import specloop.epic.Epic;
+import specloop.epic.Splitter;
 import specloop.harness.Agent;
 import specloop.harness.AgentListener;
 import specloop.harness.AgentStoppedException;
@@ -47,6 +50,9 @@ final class Worker {
 
             Answer briefly, in plain language. The answer is shown in a terminal.""";
 
+    /** Where a run keeps the copies of an epic's repositories while an agent reads them. */
+    private static final String CODE = "repositories";
+
     private final Models models;
     private final Runs runs;
 
@@ -67,6 +73,7 @@ final class Worker {
         return switch (start.command()) {
             case ASK -> ScriptedModel.askDemo();
             case REQUIREMENTS -> ScriptedModel.requirementsDemo(start.task().isBlank());
+            case PLAN -> ScriptedModel.planDemo();
             case BUILD -> ScriptedModel.buildDemo();
             case MAINTAIN -> throw new IllegalArgumentException("There is no demo of maintenance.");
             case REVIEW -> throw new IllegalArgumentException("There is no demo of a review by itself.");
@@ -88,6 +95,7 @@ final class Worker {
                 case ASK -> ask(log, model, limits);
                 case CHANGE -> change(log, model, limits, yes);
                 case REQUIREMENTS -> requirements(log, model, limits);
+                case PLAN -> plan(log, model, limits);
                 case BUILD -> build(log, model, limits, yes);
                 case MAINTAIN -> maintain(log, model, limits, yes);
                 case REVIEW -> review(log, model, limits, yes);
@@ -140,8 +148,15 @@ final class Worker {
         // Part of the changes may be in the draft already when a run is continued, so show them all.
         var before = log.messages().isEmpty() ? store.draft().requirements() : store.approved();
         try {
-            String report = new AnalystRun(store).run(log.start().task(),
-                    tools -> agent(log, model, AnalystRun.INSTRUCTIONS, tools, limits));
+            Function<List<?>, Agent> analyst = tools -> agent(log, model, AnalystRun.INSTRUCTIONS, tools, limits);
+            String report;
+            if (Epic.isIn(store.root())) {
+                var epic = Epic.open(store.root());
+                report = epic.withCode(log.folder().resolve(CODE), code ->
+                        new AnalystRun(store, code, epic.describe()).run(log.start().task(), analyst));
+            } else {
+                report = new AnalystRun(store).run(log.start().task(), analyst);
+            }
             log.end(true, report);
             System.out.println("\n" + report);
             RequirementsCommand.show(before, store.draft());
@@ -149,6 +164,22 @@ final class Worker {
         } catch (AgentStoppedException e) {
             log.end(false, e.getMessage());
             System.err.println("\nThe analyst stopped before it was done. " + e.getMessage());
+            offerToContinue(log);
+            return 1;
+        }
+    }
+
+    private int plan(RunLog log, ChatModel model, LimitOptions limits) throws IOException {
+        var epic = Epic.open(Path.of(log.start().folder()));
+        try {
+            String report = epic.withCode(log.folder().resolve(CODE), code -> new Splitter(epic).run(code,
+                    log.start().task(), tools -> agent(log, model, Splitter.INSTRUCTIONS, tools, limits)));
+            log.end(true, report);
+            System.out.println("\n" + report);
+            return EpicCommand.show(epic);
+        } catch (AgentStoppedException e) {
+            log.end(false, e.getMessage());
+            System.err.println("\nThe planning stopped before it was done. " + e.getMessage());
             offerToContinue(log);
             return 1;
         }

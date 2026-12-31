@@ -8,6 +8,7 @@ import picocli.CommandLine.Mixin;
 import picocli.CommandLine.Option;
 import picocli.CommandLine.Parameters;
 import specloop.delivery.Build;
+import specloop.epic.Epic;
 import specloop.requirements.Store;
 import specloop.runs.Runs;
 import specloop.runs.Start;
@@ -57,6 +58,7 @@ final class BuildCommand implements Callable<Integer> {
     @Override
     public Integer call() {
         try {
+            Epic.refuse(folder);
             limits.of(options.provider);
             if (demo && from != null) {
                 throw new IllegalArgumentException("The stand-in cannot play --from. It has just one script.");
