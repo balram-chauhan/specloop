@@ -39,8 +39,13 @@ public class Runs {
         }
 
         public boolean canContinue() {
-            return start().command() != Start.Command.EVAL
+            return start().command() != Start.Command.EVAL && start().command() != Start.Command.PART
                     && (state == State.STOPPED || state == State.INTERRUPTED);
+        }
+
+        /** Whether an agent has changed any file. */
+        public boolean hasWritten() {
+            return everything().anyMatch(Event.Wrote.class::isInstance);
         }
 
         /** The model's replies so far, by all agents. */

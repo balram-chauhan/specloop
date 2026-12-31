@@ -1,6 +1,7 @@
 package specloop.cli;
 
 import java.io.IOException;
+import java.io.PrintStream;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
@@ -13,6 +14,7 @@ import specloop.change.ChangeRun;
 import specloop.change.Git;
 import specloop.change.WorkingCopy;
 import specloop.delivery.Build;
+import specloop.epic.Delivery;
 import specloop.epic.Epic;
 import specloop.epic.Splitter;
 import specloop.harness.Agent;
@@ -75,6 +77,7 @@ final class Worker {
             case REQUIREMENTS -> ScriptedModel.requirementsDemo(start.task().isBlank());
             case PLAN -> ScriptedModel.planDemo();
             case BUILD -> ScriptedModel.buildDemo();
+            case PART -> throw new IllegalArgumentException("There is no demo of epic run.");
             case MAINTAIN -> throw new IllegalArgumentException("There is no demo of maintenance.");
             case REVIEW -> throw new IllegalArgumentException("There is no demo of a review by itself.");
             case CHANGE, EVAL -> ScriptedModel.changeDemo();
@@ -97,6 +100,8 @@ final class Worker {
                 case REQUIREMENTS -> requirements(log, model, limits);
                 case PLAN -> plan(log, model, limits);
                 case BUILD -> build(log, model, limits, yes);
+                case PART -> throw new IllegalArgumentException("This run belongs to an epic. Go on with: "
+                        + "epic run <folder>");
                 case MAINTAIN -> maintain(log, model, limits, yes);
                 case REVIEW -> review(log, model, limits, yes);
                 case EVAL -> throw new IllegalArgumentException("Evals have their own command.");
@@ -203,6 +208,30 @@ final class Worker {
         }
     }
 
+    /** One build for an epic. What happens with the result is up to the epic. */
+    void part(RunLog log, ChatModel model, CallFiles calls, LimitOptions limits, Build.Context context,
+            Delivery.Then then, PrintStream out) throws IOException {
+        Start start = log.start();
+        out.println("Run " + log.id());
+        if (calls != null) {
+            calls.saveIn(log.folder());
+        }
+        var steps = steps(log, model, limits, out);
+        // The task of a new part is only its title. Later, it is what the person said about the result.
+        var job = new Build.Job(Path.of(start.folder()), start.base(), start.branch(), start.from(),
+                start.from() == null ? "" : start.task());
+        try {
+            var result = new Build(steps, start.test(), Duration.ofMinutes(start.testMinutes()), question -> true,
+                    context).run(job);
+            out.printf("Model calls: %d. Cost: $%.4f.%n", steps.calls(), steps.spent());
+            then.accept(job, result);
+            log.end(true, result.status() + ". " + result.report());
+        } catch (IOException | RuntimeException e) {
+            log.end(false, Problems.explain(e));
+            throw e;
+        }
+    }
+
     private int maintain(RunLog log, ChatModel model, LimitOptions limits, boolean yes) throws IOException {
         Start start = log.start();
         var steps = steps(log, model, limits);
@@ -246,22 +275,26 @@ final class Worker {
     }
 
     private static Steps steps(RunLog log, ChatModel model, LimitOptions limits) {
+        return steps(log, model, limits, System.out);
+    }
+
+    private static Steps steps(RunLog log, ChatModel model, LimitOptions limits, PrintStream out) {
         return new Steps(log, (instructions, tools, stepLog, dollars) ->
-                agent(stepLog, model, instructions, tools, limits, limits.of(log.start().provider(), dollars)),
-                limits.total(), name -> System.out.println("\n===== " + name.replace('-', ' ') + " ====="));
+                agent(stepLog, model, instructions, tools, limits, limits.of(log.start().provider(), dollars), out),
+                limits.total(), name -> out.println("\n===== " + name.replace('-', ' ') + " ====="));
     }
 
     private static Agent agent(RunLog log, ChatModel model, String instructions, List<?> tools,
             LimitOptions options) {
-        return agent(log, model, instructions, tools, options, options.of(log.start().provider()));
+        return agent(log, model, instructions, tools, options, options.of(log.start().provider()), System.out);
     }
 
     private static Agent agent(RunLog log, ChatModel model, String instructions, List<?> tools,
-            LimitOptions options, Limits limits) {
+            LimitOptions options, Limits limits, PrintStream out) {
         Start start = log.start();
         return new Agent(model, instructions, tools, limits,
                 ModelOptions.pricing(start.provider(), start.model()),
-                AgentListener.both(log, new Progress(System.out, options.trace)), log);
+                AgentListener.both(log, new Progress(out, options.trace)), log);
     }
 
     private static void offerToContinue(RunLog log) {

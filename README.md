@@ -9,7 +9,7 @@ commands:
 | `requirements` | Turns what you want into requirements, and corrects them as often as you like |
 | `approve` | Accepts the requirements and commits them to your project |
 | `build` | Turns the approved requirements into reviewed code, on a branch of its own |
-| `epic` | Splits work that is too large for one pull request, also across several repositories |
+| `epic` | Delivers work that is too large for one pull request, also across several repositories |
 | `maintain` | Checks that requirements, code and tests still fit together, and proposes what to do if not |
 | `review` | Lets the reviewers look at any change |
 | `ask` | Answers a question about a code folder. It can only read |
@@ -185,7 +185,7 @@ To have only the reviewers look at something, commit it and name where it starte
 specloop review . --since main --test "./mvnw test"
 ```
 
-## Plan an epic
+## Deliver an epic
 
 An epic is too large for one pull request, and may need several repositories. It gets a folder of its own, next
 to them. Give each repository together with the command that runs its tests:
@@ -204,7 +204,7 @@ specloop epic plan ../reset-password
 ```
 
 An agent splits the epic into parts. Each part becomes one pull request: it changes one repository, can be
-tested by itself, and leaves everything working once it is merged. You can take the plan as it is. If you want
+tested by itself, and leaves everything working once it is merged. The plan also says which parts need others, under "After". You can take the plan as it is. If you want
 the work to be split in another way, there are two ways to change it:
 
 ```bash
@@ -215,8 +215,38 @@ specloop epic show ../reset-password   # after you edited plan.md there: check i
 `epic show` tells you if a part names an unknown repository, or if a point of the epic is in no part. If you
 approve other requirements later, `epic plan` without a comment brings the plan in line with them.
 
-The agents read the repositories as they were last committed on the branch you have checked out. Nothing in them
-is changed. **Building the parts and opening the pull requests comes next, and is not there yet.**
+Then let it work. This needs GitHub's command line tool, [gh](https://cli.github.com), signed in with `gh auth
+login`:
+
+```bash
+specloop epic run ../reset-password
+```
+
+It asks once before it starts. From then on, you only decide on pull requests:
+
+1. It builds all parts that do not need others, at the same time, with the same tests and reviewers as `build`. Each
+   gets a pull request as soon as it is ready.
+2. **Merge one**, and the parts that were only waiting for it begin. **Or comment** on it or on a line, and it changes
+   the pull request and answers. Start a comment with `note:` if it is not for the agent.
+3. If a merge puts another open pull request in conflict, it brings that one up to date by itself.
+4. When the last part is merged, the epic is done.
+
+Three parts are built at the same time. `--parallel 5` changes that. On a free plan with few calls a minute, use
+`--parallel 1`: the pull requests still do not wait for each other. Tests always run one at a time, because two
+runs could want the same port or database.
+
+If you skip `epic plan`, `epic run` makes the plan itself. You can push commits to the branch of a pull request.
+They are kept, and the next change builds on them. You can also change the parts in `plan.md` that were not started.
+If the agents cannot finish a part, you get a draft pull request that says what is wrong.
+
+You can stop with Ctrl+C at any time and use `epic run` again later. `--no-wait` does what can be done now and ends.
+`epic show` tells you where everything is.
+
+> `epic run` runs code that agents wrote, without asking each time, and pushes and comments with your GitHub
+> account. Each build stops at $2.00 unless you set `--max-cost`, and there is no limit for the whole epic. In a public repository, it only listens to the
+> owner, members of the organization and invited people. It has no way to merge.
+
+Everything starts from the main branch on GitHub. The files and branches you are working on are not touched.
 
 ## Keep it in step
 
@@ -334,7 +364,7 @@ contradictory ones, and changes made by hand, among others. Two more need `--yes
 | `evals` | Scoring the agents |
 | `cli` | The commands |
 
-Walkthroughs: [stage 8](docs/stage-8.md), [stage 7](docs/stage-7.md), [stage 6](docs/stage-6.md), [stage 5](docs/stage-5.md), [stage 3](docs/stage-3.md), [stage 2](docs/stage-2.md), [stage 1](docs/stage-1.md)
+Walkthroughs: [stage 9](docs/stage-9.md), [stage 8](docs/stage-8.md), [stage 7](docs/stage-7.md), [stage 6](docs/stage-6.md), [stage 5](docs/stage-5.md), [stage 3](docs/stage-3.md), [stage 2](docs/stage-2.md), [stage 1](docs/stage-1.md)
 
 ## Publish a release
 

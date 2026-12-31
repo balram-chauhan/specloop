@@ -5,6 +5,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.List;
+import java.util.stream.Stream;
 import specloop.change.Git;
 
 /**
@@ -41,10 +42,15 @@ public final class Store {
 
     /** What the person last approved. */
     public Requirements approved() {
-        if (!git.succeeds("cat-file", "-e", "HEAD:" + APPROVED)) {
+        return approvedAt("HEAD");
+    }
+
+    /** What was approved in a certain commit. */
+    public Requirements approvedAt(String commit) {
+        if (!git.succeeds("cat-file", "-e", commit + ":" + APPROVED)) {
             return Requirements.NONE;
         }
-        var approved = Markdown.read(git.run("show", "HEAD:" + APPROVED), APPROVED).requirements();
+        var approved = Markdown.read(git.run("show", commit + ":" + APPROVED), APPROVED).requirements();
         var ids = new HashSet<String>();
         for (var r : approved.all()) {
             boolean complete = r.id() != null && ids.add(r.id()) && r.criteria().stream()
@@ -70,7 +76,12 @@ public final class Store {
 
     /** Whether there is nothing here yet that shows what the product is built with. */
     public boolean isNewProject() {
-        return git.run("ls-files", "--cached", "--others", "--exclude-standard").lines().allMatch(name ->
+        return isNewProject(git.run("ls-files", "--cached", "--others", "--exclude-standard").lines());
+    }
+
+    /** @param files the paths of all its files */
+    public static boolean isNewProject(Stream<String> files) {
+        return files.allMatch(name ->
                 name.equals(APPROVED) || name.equals(DRAFT) || name.matches("(?i)(readme|licen[sc]e|\\.git)[^/]*"));
     }
 

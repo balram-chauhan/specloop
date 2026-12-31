@@ -7,6 +7,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import specloop.change.Git;
 import specloop.change.WorkingCopy;
 import specloop.harness.AgentStoppedException;
@@ -104,13 +105,31 @@ public final class Build {
 
     private record Checks(boolean allowed, List<String> problems) {}
 
+    /**
+     * What the agents should know if the work is part of something larger.
+     *
+     * @param about in words
+     * @param tools for the architect and the developer, on top of the usual ones
+     * @param reviewed earlier work was reviewed when it was made. If nothing about it is changed now, checking
+     *     it is enough
+     */
+    public record Context(String about, List<?> tools, boolean reviewed) {
+        public static final Context NONE = new Context("", List.of(), false);
+    }
+
     private final Steps steps;
+    private final Context context;
     private final String testCommand;
     private final Duration testTimeLimit;
     private final Approver approver;
 
     public Build(Steps steps, String testCommand, Duration testTimeLimit, Approver approver) {
+        this(steps, testCommand, testTimeLimit, approver, Context.NONE);
+    }
+
+    public Build(Steps steps, String testCommand, Duration testTimeLimit, Approver approver, Context context) {
         this.steps = steps;
+        this.context = context;
         this.testCommand = testCommand;
         this.testTimeLimit = testTimeLimit;
         this.approver = approver;
@@ -186,6 +205,7 @@ public final class Build {
         }
         var requirements = new Store(copy).approved();
         Work work;
+        String reviewed = null;
         if (job.from() == null) {
             checkTestsBefore(copy);
             work = buildNew(job, copy, requirements);
@@ -199,17 +219,20 @@ public final class Build {
                 all.addAll(Coverage.of(copy).problems(requirements));
                 return new Wishes(git.run("rev-parse", "HEAD"), all);
             });
+            if (context.reviewed() && job.comment().isBlank()) {
+                reviewed = wishes.commit();
+            }
             work = wishes.all().isEmpty() ? new Work(wishes.commit(), "") : fix(copy, requirements, wishes.all());
         }
 
         var known = new ArrayList<Judged>();
         for (int fixes = 0; ; fixes++) {
-            var checks = check(copy, requirements);
+            var checks = check(job, copy, requirements);
             var problems = new ArrayList<>(checks.problems());
             if (checks.allowed() && problems.isEmpty() && work.commit().equals(job.base())) {
                 return new Result(Status.NOTHING_TO_DO, problems, List.of(), "", fixes);
             }
-            if (checks.allowed() && problems.isEmpty()) {
+            if (checks.allowed() && problems.isEmpty() && !work.commit().equals(reviewed)) {
                 // Only now, so that no agent spends time on what a plain program can find.
                 var subject = new Review.Subject(job.root(), copy, job.base(), work.commit(), requirements,
                         List.copyOf(known));
@@ -260,7 +283,7 @@ public final class Build {
             var coverage = Coverage.of(copy);
             var answer = step.answer(Plan.class);
             var open = coverage.missing(requirements).stream().map(Criterion::id).toList();
-            step.agent(ARCHITECT, List.of(new ReadTools(new Workspace(copy)), new Plan.PlanTool(open, answer)))
+            step.agent(ARCHITECT, withContext(new ReadTools(new Workspace(copy)), new Plan.PlanTool(open, answer)))
                     .run(describe(requirements) + "\n\nOpen points:\n"
                             + bullets(coverage.problems(requirements)), "save_plan");
             return answer.get();
@@ -290,10 +313,15 @@ public final class Build {
                 + "\n\nThe work on this is done, but these problems were found. Fix them:\n" + bullets(problems));
     }
 
+    private List<Object> withContext(Object... tools) {
+        return Stream.concat(Stream.of(tools), context.tools().stream()).toList();
+    }
+
     private String describe(Requirements requirements) {
         return "The approved requirements:\n\n<requirements>\n" + Markdown.write(requirements)
                 + "</requirements>\n\nThe tests are run with this command, in the project's folder: "
-                + testCommand + "\nIf the project does not have what that needs, create it.";
+                + testCommand + "\nIf the project does not have what that needs, create it."
+                + (context.about().isEmpty() ? "" : "\n\n" + context.about());
     }
 
     private static String bullets(List<String> points) {
@@ -313,7 +341,7 @@ public final class Build {
             var git = new Git(copy);
             String report;
             try {
-                report = step.agent(DEVELOPER, List.of(new ReadTools(workspace), edits, tests)).run(task);
+                report = step.agent(DEVELOPER, withContext(new ReadTools(workspace), edits, tests)).run(task);
             } catch (AgentStoppedException e) {
                 commit(git, copy, edits, title + " (not finished)");
                 throw e;
@@ -336,9 +364,14 @@ public final class Build {
     }
 
     /** What a program can find out for certain: the tests, and the ids that they name. */
-    private Checks check(Path copy, Requirements requirements) throws IOException {
+    private Checks check(Job job, Path copy, Requirements requirements) throws IOException {
         return steps.step("checks", Checks.class, step -> {
             var problems = new ArrayList<>(Coverage.of(copy).problems(requirements));
+            String marked = new Git(copy).run("diff", "--name-only", "-G", "^(<<<<<<<|>>>>>>>) ", job.base(), "HEAD");
+            if (!marked.isEmpty()) {
+                problems.add("There are still conflict markers, such as <<<<<<<, in: "
+                        + String.join(", ", marked.lines().toList()));
+            }
             try {
                 var tests = new TestTool(new CommandRunner(copy, testTimeLimit), testCommand, approver).run();
                 if (!tests.passed()) {

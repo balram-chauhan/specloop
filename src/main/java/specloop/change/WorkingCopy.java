@@ -17,7 +17,7 @@ public final class WorkingCopy {
         if (exists(project, branch)) {
             project.run("worktree", "add", "--quiet", folder.toString(), branch);
         } else {
-            project.run("worktree", "add", "--quiet", "-b", branch, folder.toString(), start);
+            project.run("worktree", "add", "--quiet", "--no-track", "-b", branch, folder.toString(), start);
         }
     }
 

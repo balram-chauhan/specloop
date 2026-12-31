@@ -5,7 +5,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.List;
-import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import specloop.change.Git;
 import specloop.change.WorkingCopy;
@@ -24,6 +23,7 @@ import tools.jackson.databind.json.JsonMapper;
  *   <li>{@code repositories.json} says which repositories take part
  *   <li>{@code requirements.md} is what was approved for the whole epic, as in a project
  *   <li>{@code plan.md} is how that is split into pull requests
+ *   <li>{@code progress.json} says which of them were started, and where they are
  * </ul>
  */
 public final class Epic {
@@ -177,6 +177,21 @@ public final class Epic {
         save(PLAN, plan.write(), reason);
     }
 
+    /** Several parts can be worked on at the same time, so this and the next two take turns. */
+    public synchronized Progress progress() throws IOException {
+        return Progress.read(root);
+    }
+
+    synchronized void save(Progress.Entry entry, String what) throws IOException {
+        save(Progress.FILE, progress().with(entry).write(), entry.part().id() + " " + what
+                + (entry.url() == null ? "" : "\n\n" + entry.url()));
+    }
+
+    /** The part counts as not started, so its text in the plan can be changed again. */
+    synchronized void forget(Progress.Entry entry, String what) throws IOException {
+        save(Progress.FILE, progress().without(entry).write(), entry.part().id() + " " + what);
+    }
+
     private void save(String file, String content, String message) throws IOException {
         Files.writeString(root.resolve(file), content);
         commit(file, message);
@@ -198,33 +213,41 @@ public final class Epic {
     }
 
     /**
-     * Puts all repositories next to each other in one folder, as they were last committed. An agent that may
-     * only read there sees all of them, and nothing else.
+     * Puts all repositories next to each other in one folder, with the newest commit that new work would start
+     * from. An agent that may only read there sees all of them, and nothing else.
      *
      * @param folder does not have to exist
      */
     public <T> T withCode(Path folder, Reading<T> work) throws IOException {
+        for (var repository : repositories) {
+            if (repository.hasRemote() && !repository.git().succeeds("fetch", "--quiet", Repository.REMOTE)) {
+                System.err.println("Could not get the newest version of " + repository.name() + ", so this uses the "
+                        + "one that is here.");
+            }
+        }
+        return withCode(repositories, folder, work);
+    }
+
+    <T> T withCode(List<Repository> some, Path folder, Reading<T> work) throws IOException {
         Files.createDirectories(folder);
         try {
-            for (var repository : repositories) {
-                WorkingCopy.openThrowaway(repository.git(), folder.resolve(repository.name()), "HEAD");
+            for (var repository : some) {
+                Delivery.removeLeftover(repository, folder.resolve(repository.name()));
+                WorkingCopy.openThrowaway(repository.git(), folder.resolve(repository.name()), repository.newest());
             }
             return work.run(folder);
         } finally {
-            forEachCopy(folder, repository ->
-                    WorkingCopy.remove(repository.git(), folder.resolve(repository.name())));
+            for (var repository : some) {
+                Delivery.removeLeftover(repository, folder.resolve(repository.name()));
+            }
         }
-    }
-
-    private void forEachCopy(Path folder, Consumer<Repository> work) {
-        repositories.stream().filter(r -> Files.isDirectory(folder.resolve(r.name()))).forEach(work);
     }
 
     /** For an agent that sees the folder of {@link #withCode}. */
     public String describe() {
         return "The product is made of several repositories. Each has a folder of its own in the current folder:\n"
                 + repositories.stream().map(r -> "- " + r.name()
-                                + (new Store(r.path()).isNewProject() ? " (still empty)" : "")
+                                + (r.isNew() ? " (still empty)" : "")
                                 + (r.requirements().all().isEmpty() ? ""
                                         : ". What it does today is in " + r.name() + "/" + Store.APPROVED))
                         .collect(Collectors.joining("\n"));

@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Deque;
 import java.util.List;
 import java.util.function.Function;
@@ -19,6 +20,7 @@ import specloop.harness.Agent;
 import specloop.harness.Limits;
 import specloop.model.Provider;
 import specloop.model.ScriptedModel;
+import specloop.runs.RunLog;
 import specloop.runs.Runs;
 import specloop.runs.Start;
 import specloop.runs.Steps;
@@ -35,15 +37,18 @@ public final class RoleScripts {
     private final Deque<List<Function<List<Message>, ChatResponse>>> verifiers = new ArrayDeque<>();
     private final Deque<List<Function<List<Message>, ChatResponse>>> analysts = new ArrayDeque<>();
     /** The instructions and the task of every agent, in order. */
-    public final List<String> conversations = new ArrayList<>();
+    public final List<String> conversations = Collections.synchronizedList(new ArrayList<>());
     public double dollarsPerCall;
 
     public RoleScripts(Path home) throws IOException {
         var runs = new Runs(new MockEnvironment().withProperty("specloop.home", home.toString()));
         var log = runs.create("1", Start.simple(Start.Command.BUILD, "/p", "", Provider.GEMINI, "m", true));
-        steps = new Steps(log, (instructions, tools, stepLog, dollars) -> new Agent(
-                new ScriptedModel(script(instructions)), instructions, tools, new Limits(20, dollars),
-                usage -> dollarsPerCall, stepLog, stepLog), 1, name -> {});
+        steps = new Steps(log, this::agent, 1, name -> {});
+    }
+
+    public Agent agent(String instructions, List<?> tools, RunLog log, double dollars) {
+        return new Agent(new ScriptedModel(script(instructions)), instructions, tools, new Limits(20, dollars),
+                usage -> dollarsPerCall, log, log);
     }
 
     public Steps steps() {
@@ -70,7 +75,7 @@ public final class RoleScripts {
         return conversations.stream().anyMatch(c -> c.contains(text));
     }
 
-    private List<Function<List<Message>, ChatResponse>> script(String instructions) {
+    private synchronized List<Function<List<Message>, ChatResponse>> script(String instructions) {
         List<Function<List<Message>, ChatResponse>> script;
         if (instructions.startsWith("You are an architect")) {
             script = List.of(c -> callTool("save_plan", """

@@ -86,13 +86,13 @@ final class Ids {
         return List.copyOf(settled);
     }
 
-    private static int highestRequirement(Requirements approved) {
+    static int highestRequirement(Requirements approved) {
         return Stream.concat(approved.all().stream().map(Requirement::id),
                         approved.removed().stream().map(c -> c.id().substring(0, c.id().indexOf('.'))))
                 .mapToInt(Ids::number).max().orElse(0);
     }
 
-    private static int number(String requirement) {
+    static int number(String requirement) {
         return Integer.parseInt(requirement.substring("REQ-".length()));
     }
 

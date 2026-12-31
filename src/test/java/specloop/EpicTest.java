@@ -182,7 +182,7 @@ class EpicTest {
 
         edit("\n## PART-1", "\nStray words\n\n## PART-1");
         var e = assertThrows(IllegalArgumentException.class, epic::plan);
-        assertTrue(e.getMessage().contains("line 17: \"Stray words\""), e.getMessage());
+        assertTrue(e.getMessage().contains("line 18: \"Stray words\""), e.getMessage());
     }
 
     @Test
@@ -208,6 +208,16 @@ class EpicTest {
         var problems = epic.plan().problems(epic);
         assertTrue(problems.getFirst().contains("REQ-001.1, which is not an approved point"), problems.toString());
         assertEquals("No part fulfils REQ-001.3: One mail is sent", problems.getLast());
+    }
+
+    @Test
+    void partsNameThoseTheyNeed() throws IOException {
+        split("", save(WEB.formatted(",\"after\":[\"Send the mail\"]"), API.formatted("")), c -> {
+            assertTrue(lastResult(c).contains("comes after PART-2, but there is no such part above it"), lastResult(c));
+            return save(API.formatted(""), WEB.formatted(",\"after\":[\"send the mail\"]")).apply(c);
+        });
+        assertEquals(List.of(List.of(), List.of("PART-1")), epic.plan().parts().stream().map(p -> p.after()).toList());
+        assertTrue(plan().contains("After: PART-1\n"));
     }
 
     @Test
