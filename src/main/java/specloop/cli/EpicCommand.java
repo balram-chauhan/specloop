@@ -2,7 +2,10 @@ package specloop.cli;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
+import java.util.Locale;
+import java.util.Scanner;
 import java.util.concurrent.Callable;
 import picocli.CommandLine.ArgGroup;
 import picocli.CommandLine.Command;
@@ -11,14 +14,21 @@ import picocli.CommandLine.Model.CommandSpec;
 import picocli.CommandLine.Option;
 import picocli.CommandLine.Parameters;
 import picocli.CommandLine.Spec;
+import specloop.delivery.Build;
+import specloop.epic.Delivery;
 import specloop.epic.Epic;
+import specloop.epic.GhCommand;
+import specloop.epic.Progress;
+import specloop.epic.Repository;
+import specloop.harness.AgentStoppedException;
 import specloop.requirements.Store;
 import specloop.runs.Runs;
 import specloop.runs.Start;
 
 @Command(name = "epic", mixinStandardHelpOptions = true,
-        description = "Plan work that is too large for one pull request, in one or several repositories.",
-        subcommands = {EpicCommand.New.class, EpicCommand.Split.class, EpicCommand.Show.class})
+        description = "Deliver work that is too large for one pull request, in one or several repositories.",
+        subcommands = {EpicCommand.New.class, EpicCommand.Split.class, EpicCommand.Show.class,
+                EpicCommand.Run.class})
 final class EpicCommand implements Runnable {
 
     @Spec CommandSpec spec;
@@ -170,6 +180,155 @@ final class EpicCommand implements Runnable {
         }
     }
 
+    @Command(name = "run", mixinStandardHelpOptions = true,
+            description = "Build the parts of the epic one after the other. Opens a pull request for each, waits "
+                    + "until you merge it, and goes on. To continue after a stop, run it again.")
+    static final class Run implements Callable<Integer> {
+
+        @Parameters(index = "0", description = "The folder of the epic.")
+        Path folder;
+
+        @Option(names = "--no-wait", description = "Do what can be done now, and end instead of waiting for you.")
+        boolean noWait;
+
+        @Option(names = "--every", defaultValue = "60",
+                description = "How many seconds to wait between two looks at a pull request. Default: ${DEFAULT-VALUE}.")
+        int every;
+
+        @Option(names = "--test-minutes", defaultValue = "10",
+                description = "Stop the tests after this long. Default: ${DEFAULT-VALUE}.")
+        int testMinutes;
+
+        @Option(names = "--yes", description = "Do not ask before the start.")
+        boolean yes;
+
+        @Mixin ModelOptions options;
+
+        @Mixin LimitOptions limits;
+
+        private final Worker worker;
+        private final Runs runs;
+
+        Run(Worker worker, Runs runs) {
+            this.worker = worker;
+            this.runs = runs;
+        }
+
+        @Override
+        public Integer call() {
+            try {
+                if (every < 5) {
+                    throw new IllegalArgumentException("--every must be at least 5 seconds.");
+                }
+                limits.of(options.provider);
+                var epic = Epic.open(folder);
+                if (epic.approved().all().isEmpty()) {
+                    return show(epic);
+                }
+                if (epic.plan().parts().isEmpty() && plan(epic) != 0) {
+                    return 1;
+                }
+                var gitHub = new GhCommand();
+                Delivery.check(epic, gitHub);
+                if (!yes && !agreed(epic)) {
+                    System.out.println("Nothing was started.");
+                    return 1;
+                }
+                return deliver(epic, gitHub);
+            } catch (AgentStoppedException e) {
+                System.err.println("\nThe work stopped before it was done. " + e.getMessage()
+                        + "\n\nGo on from here with: epic run " + folder);
+                return 1;
+            } catch (Exception e) {
+                System.err.println(Problems.explain(e));
+                return 1;
+            }
+        }
+
+        private int deliver(Epic epic, GhCommand gitHub) throws IOException {
+            var outcome = new Delivery(epic, new Builds(), gitHub, text -> System.out.println("\n>> " + text))
+                    .run(this::waitFor);
+            if (outcome == Delivery.Outcome.DONE) {
+                System.out.println("\nThe epic is done: every part is merged.");
+            } else {
+                System.out.println("\nIt is your turn. After you merged or commented, use epic run again.");
+            }
+            return 0;
+        }
+
+        private int plan(Epic epic) throws IOException {
+            var start = Start.simple(Start.Command.PLAN, epic.root().toString(), "", options.provider,
+                    options.model(), false);
+            var calls = limits.calls();
+            var model = worker.connect(start, calls);
+            try (var log = runs.create(runs.newId(), start)) {
+                return worker.work(log, model, calls, limits, false);
+            }
+        }
+
+        /** Asked once, because the point of an epic is that nobody has to sit next to it. */
+        private boolean agreed(Epic epic) {
+            System.out.println("\nThis works by itself until you have to decide on a pull request. It will, in your name "
+                    + "and\nwith your access to this computer:\n");
+            epic.repositories().forEach(r -> System.out.printf("  in %s: push branches, open pull requests, and run "
+                    + "code that agents wrote, with: %s%n", r.name(), r.test()));
+            System.out.printf("%nIt never merges. Each build stops at $%.2f.%nStart? [y/N]: ", limits.total());
+            System.out.flush();
+            var in = new Scanner(System.in);
+            String answer = in.hasNextLine() ? in.nextLine().strip().toLowerCase(Locale.ROOT) : "";
+            return answer.equals("y") || answer.equals("yes");
+        }
+
+        private String waitingFor;
+
+        private boolean waitFor(Progress.Entry entry) {
+            if (noWait) {
+                return false;
+            }
+            if (!entry.url().equals(waitingFor)) {
+                waitingFor = entry.url();
+                System.out.println("\nWaiting for you to merge or comment: " + entry.url()
+                        + "\nYou can stop with Ctrl+C and use epic run again later.");
+            }
+            try {
+                Thread.sleep(Duration.ofSeconds(every));
+                return true;
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+
+        /** Every build is a run like any other, so it can be looked at with the runs command. */
+        private final class Builds implements Delivery.Builds {
+
+            @Override
+            public String create(Build.Job job, Repository repository, String title) throws IOException {
+                String id = runs.newId();
+                var start = new Start(Start.Command.PART, job.root().toString(),
+                        job.from() == null ? title : job.comment(), options.provider, options.model(), false,
+                        repository.test(), testMinutes, "specloop/" + id, job.base(), job.from());
+                worker.connect(start, null); // A key may be missing.
+                runs.create(id, start).close();
+                return id;
+            }
+
+            @Override
+            public void work(String run, Build.Context context, Delivery.Then then) throws IOException {
+                var calls = limits.calls();
+                var model = worker.connect(runs.get(run).start(), calls);
+                try (var log = runs.reopen(run)) {
+                    worker.part(log, model, calls, limits, context, then);
+                }
+            }
+
+            @Override
+            public boolean hasWritten(String run) throws IOException {
+                return runs.get(run).hasWritten();
+            }
+        }
+    }
+
     /** @return the exit code: 0 if the epic can be built this way */
     static int show(Epic epic) throws IOException {
         if (epic.approved().all().isEmpty()) {
@@ -178,6 +337,7 @@ final class EpicCommand implements Runnable {
             return 1;
         }
         var parts = epic.plan().parts();
+        var progress = epic.progress();
         if (parts.isEmpty()) {
             System.out.println("\nThere is no plan yet. Next: epic plan <folder>");
             return 1;
@@ -185,9 +345,14 @@ final class EpicCommand implements Runnable {
         System.out.println("\nPull requests, in this order:\n");
         for (int i = 0; i < parts.size(); i++) {
             var part = parts.get(i);
-            System.out.printf("%2d. %s  %s%n    in %s, %d %s, for %s%n", i + 1, part.id(), part.title(),
+            var started = progress.of(part.id());
+            System.out.printf("%2d. %s  %s%n    in %s, %d %s, for %s%s%n", i + 1, part.id(), part.title(),
                     part.repository(), part.points().size(), part.points().size() == 1 ? "point" : "points",
-                    String.join(", ", part.fulfils()));
+                    String.join(", ", part.fulfils()), started == null ? "" : "\n    " + switch (started.state()) {
+                        case BUILDING -> "being built";
+                        case OPEN -> "waiting for you: " + started.url();
+                        case MERGED -> "merged: " + started.url();
+                    });
         }
         var problems = epic.plan().problems(epic);
         if (!problems.isEmpty()) {
@@ -196,6 +361,8 @@ final class EpicCommand implements Runnable {
             return 1;
         }
         System.out.printf("""
+
+                To build them:                    epic run <folder>
 
                 The plan is in %s. You do not have to change anything, but you can:
                   edit the file yourself, then:   epic show <folder>

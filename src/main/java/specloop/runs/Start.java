@@ -11,7 +11,7 @@ import specloop.model.Provider;
  * @param test the command that runs the tests, or null if there is none
  * @param branch where the work ends up, or null if nothing is written
  * @param base the commit before the change, or null if there is no change
- * @param from for {@code build}, a branch with earlier work, or null. For {@code review}, the commit to
+ * @param from for {@code build} and a part of an epic, a branch with earlier work, or null. For {@code review}, the commit to
  *     review. For {@code maintain}, the commit after which changes were not compared yet
  */
 public record Start(Command command, String folder, String task, Provider provider, String model,
@@ -26,6 +26,8 @@ public record Start(Command command, String folder, String task, Provider provid
         PLAN,
         /** Approved requirements to reviewed code. */
         BUILD,
+        /** The same for one part of an epic. */
+        PART,
         /** Whether requirements, code and tests still fit together. */
         MAINTAIN,
         /** Reviewers only. */

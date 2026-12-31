@@ -1,5 +1,6 @@
 package specloop.epic;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -136,7 +137,8 @@ public record EpicPlan(List<Part> parts) {
     }
 
     /** What a program can find out for certain. Empty if the epic can be built this way. */
-    public List<String> problems(Epic epic) {
+    public List<String> problems(Epic epic) throws IOException {
+        var progress = epic.progress();
         var problems = new ArrayList<String>();
         if (parts.size() > MAX_PARTS) {
             problems.add("The plan has " + parts.size() + " parts. More than " + MAX_PARTS
@@ -152,6 +154,15 @@ public record EpicPlan(List<Part> parts) {
             if (!ids.add(part.id())) {
                 problems.add("Two parts have the id " + part.id() + ". Remove it from the new one.");
             }
+            fulfilled.addAll(part.fulfils());
+            var started = progress.of(part.id());
+            if (started != null) {
+                if (!started.part().equals(part)) {
+                    problems.add(name + " was started with another text already. Put it back as it was. To have "
+                            + "it changed, comment on its pull request, or add a new part.");
+                }
+                continue; // Everything else was checked before it began, and may be different by now.
+            }
             if (part.title().isBlank()) {
                 problems.add(name + " needs a title.");
             }
@@ -166,7 +177,6 @@ public record EpicPlan(List<Part> parts) {
                     problems.add(name + " fulfils " + id + ", which is not an approved point of the epic.");
                 }
             }
-            fulfilled.addAll(part.fulfils());
             var repository = epic.repository(part.repository());
             if (repository == null) {
                 problems.add(name + " names the repository \"" + part.repository() + "\". It must be one of: "
@@ -187,6 +197,8 @@ public record EpicPlan(List<Part> parts) {
                 }
             }
         }
+        progress.all().stream().map(Progress.Entry::part).filter(p -> !ids.contains(p.id())).forEach(p ->
+                problems.add(p.id() + " (" + p.title() + ") was started already, so it cannot be left out."));
         points.stream().filter(point -> !fulfilled.contains(point.id())).forEach(point ->
                 problems.add("No part fulfils " + point.id() + ": " + point.text()));
         return problems;

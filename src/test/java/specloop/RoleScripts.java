@@ -19,6 +19,7 @@ import specloop.harness.Agent;
 import specloop.harness.Limits;
 import specloop.model.Provider;
 import specloop.model.ScriptedModel;
+import specloop.runs.RunLog;
 import specloop.runs.Runs;
 import specloop.runs.Start;
 import specloop.runs.Steps;
@@ -41,9 +42,12 @@ public final class RoleScripts {
     public RoleScripts(Path home) throws IOException {
         var runs = new Runs(new MockEnvironment().withProperty("specloop.home", home.toString()));
         var log = runs.create("1", Start.simple(Start.Command.BUILD, "/p", "", Provider.GEMINI, "m", true));
-        steps = new Steps(log, (instructions, tools, stepLog, dollars) -> new Agent(
-                new ScriptedModel(script(instructions)), instructions, tools, new Limits(20, dollars),
-                usage -> dollarsPerCall, stepLog, stepLog), 1, name -> {});
+        steps = new Steps(log, this::agent, 1, name -> {});
+    }
+
+    public Agent agent(String instructions, List<?> tools, RunLog log, double dollars) {
+        return new Agent(new ScriptedModel(script(instructions)), instructions, tools, new Limits(20, dollars),
+                usage -> dollarsPerCall, log, log);
     }
 
     public Steps steps() {

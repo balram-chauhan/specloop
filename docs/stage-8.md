@@ -1,8 +1,8 @@
 # Stage 8: an epic across several repositories
 
 `build` puts everything on one branch of one repository. That is too much to review for an epic, and an epic
-often needs a service and a website at the same time. This stage splits an epic into pull requests. The next one
-will build them one after the other. Allow about 25 minutes. Start with a free run:
+often needs a service and a website at the same time. This stage splits an epic into pull requests.
+[Stage 9](stage-9.md) builds them one after the other. Allow about 25 minutes. Start with a free run:
 
 ```bash
 for name in api web; do
@@ -55,8 +55,6 @@ steps in between are only yours if you want them to be.
 
 ## What is missing
 
-- **Building the parts.** Next: build one, open its pull request, wait for your merge, go on with the next.
-  Comments on the pull request and commits you add yourself will be taken into account.
 - No eval yet for how well an epic is split. A real one will show what to measure.
 
 ## Try it yourself

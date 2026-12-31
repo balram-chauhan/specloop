@@ -5,6 +5,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.springframework.ai.tool.annotation.Tool;
 import org.springframework.ai.tool.annotation.ToolParam;
 import specloop.harness.Agent;
@@ -62,7 +63,7 @@ public final class Splitter {
                 .run(task(before, comment), "save_plan");
     }
 
-    private String task(EpicPlan before, String comment) {
+    private String task(EpicPlan before, String comment) throws IOException {
         var task = new StringBuilder("""
                 %s
 
@@ -75,6 +76,12 @@ public final class Splitter {
         }
         task.append("\n\nThe plan so far. A person may have edited it, so change only what is asked for, and "
                 + "keep the rest word for word, with its ids:\n\n<plan>\n").append(before.write()).append("</plan>");
+        var started = epic.progress().all();
+        if (!started.isEmpty()) {
+            task.append("\n\nWork on these has begun or is done, so they stay as they are: ").append(started.stream()
+                    .map(e -> e.part().id()).collect(Collectors.joining(", ")))
+                    .append(". If they need a correction, add a new part.");
+        }
         if (!comment.isBlank()) {
             task.append("\n\nThe person says: ").append(comment.strip());
         }
@@ -129,19 +136,26 @@ public final class Splitter {
                             + "new part.");
                 }
             }
-            var plan = EpicPlan.withIds(parts.stream().map(PlanTool::part).toList(), before);
-            var problems = plan.problems(epic);
-            if (!problems.isEmpty()) {
-                throw new ToolException("The plan is not saved yet. Put this right:\n- "
-                        + String.join("\n- ", problems));
-            }
             try {
+                var plan = EpicPlan.withIds(keepStarted(parts.stream().map(PlanTool::part).toList()), before);
+                var problems = plan.problems(epic);
+                if (!problems.isEmpty()) {
+                    throw new ToolException("The plan is not saved yet. Put this right:\n- "
+                            + String.join("\n- ", problems));
+                }
                 epic.save(plan, before.parts().isEmpty() ? "Split the epic" : comment.isBlank()
                         ? "Bring the plan in line with the requirements" : "Change the plan\n\n" + comment.strip());
             } catch (IOException e) {
                 throw new ToolException("The plan could not be saved: " + e.getMessage());
             }
             return "Saved.";
+        }
+
+        /** Parts that were started do not depend on whether the model repeats them well. */
+        private List<Part> keepStarted(List<Part> parts) throws IOException {
+            var started = epic.progress().all().stream().map(Progress.Entry::part).toList();
+            var ids = started.stream().map(Part::id).toList();
+            return Stream.concat(started.stream(), parts.stream().filter(p -> !ids.contains(p.id()))).toList();
         }
 
         private static Part part(Proposed p) {
